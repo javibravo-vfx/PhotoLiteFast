@@ -38,36 +38,61 @@ jobs:
           mkdir -p dist
           go build -trimpath -ldflags="-s -w -H windowsgui" -o "dist/PhotoLiteFast${{ steps.ver.outputs.major }}.exe" .
           cp README.txt ACES-LICENSE.txt dist/
-          git archive --format=zip --output="dist/PhotoLiteFast${{ steps.ver.outputs.major }}_codigo.zip" HEAD
 
       - uses: actions/upload-artifact@v4
         with:
           name: PhotoLiteFast-win64
           path: dist/
 
-      - name: Publish release assets
-        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+  normalize-release:
+    name: Simplify existing v25 release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rename verified portable archive and remove redundant downloads
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
-          MAJOR: ${{ steps.ver.outputs.major }}
         run: |
           set -euo pipefail
-          tag="v${MAJOR}.0"
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag="$GITHUB_REF_NAME"; fi
-          if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
-            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Photo Lite Fast $MAJOR.0" --latest --generate-notes
-          else
-            existing=$(gh release view "$tag" --json assets --jq '.assets[].name')
-            for f in dist/*; do
-              if ! grep -Fxq "$(basename "$f")" <<< "$existing"; then
-                gh release upload "$tag" "$f"
-              fi
-            done
+          tag=v25.0
+          old=PhotoLiteFast25_Extended.zip
+          new=PhotoLiteFast_25.0_Windows_x64_Portable.zip
+          digest=sha256:c36fdefe045ade945b38cd1766f648928be988d8c3d8862863f7a85548ec6110
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")
+          old_id=$(jq -r --arg n "$old" '.assets[] | select(.name == $n) | .id' <<< "$release")
+          new_id=$(jq -r --arg n "$new" '.assets[] | select(.name == $n) | .id' <<< "$release")
+          if [[ -z "$new_id" ]]; then
+            [[ -n "$old_id" ]] || { echo "Original verified ZIP missing"; exit 1; }
+            old_digest=$(jq -r --arg n "$old" '.assets[] | select(.name == $n) | .digest' <<< "$release")
+            [[ "$old_digest" == "$digest" ]] || { echo "Original ZIP digest mismatch"; exit 1; }
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$old_id" -f name="$new" >/dev/null
           fi
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")
+          new_digest=$(jq -r --arg n "$new" '.assets[] | select(.name == $n) | .digest' <<< "$release")
+          [[ "$new_digest" == "$digest" ]] || { echo "Renamed ZIP digest mismatch"; exit 1; }
+          cat > release-notes.md <<'EOF'
+          ## Download — Windows 10/11 x64
+
+          **[Photo Lite Fast 25.0 — Portable ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v25.0/PhotoLiteFast_25.0_Windows_x64_Portable.zip)**
+
+          Extract the ZIP and run the EXE. No installation required. All required EXR libraries and licenses are included.
+
+          Fast image viewer with HDR/EXR support and VFX review tools.
+
+          *by Javi Bravo*
+          EOF
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "Photo Lite Fast 25.0 — Windows x64 Portable" --notes-file release-notes.md
+          for name in "$old" PhotoLiteFast25.exe PhotoLiteFast25_codigo.zip README.txt ACES-LICENSE.txt; do
+            id=$(jq -r --arg n "$name" '.assets[] | select(.name == $n) | .id' <<< "$release")
+            if [[ -n "$id" ]]; then
+              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
+            fi
+          done
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[].name'
 
   extended:
     name: Build and verify Portable Extended
-    needs: build
+    needs: [build, normalize-release]
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -156,50 +181,47 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Extended decoder smoke test failed" }
           Remove-Item portable-extended/smoke-test.exe
 
-      - name: Create Extended ZIP
+      - name: Create portable ZIP
         shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:GITHUB_REF.StartsWith('refs/tags/v')) {
-            gh release download $env:RELEASE_TAG --pattern "PhotoLiteFast$($env:MAJOR).exe" --dir portable-extended --clobber
-            if ($LASTEXITCODE -ne 0) { throw "Standalone release executable missing" }
-          }
-          Compress-Archive -Path portable-extended/* -DestinationPath "PhotoLiteFast$($env:MAJOR)_Extended.zip" -CompressionLevel Optimal -Force
+          $version = $env:RELEASE_TAG.TrimStart('v')
+          Compress-Archive -Path portable-extended/* -DestinationPath "PhotoLiteFast_$($version)_Windows_x64_Portable.zip" -CompressionLevel Optimal -Force
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PhotoLiteFast-Portable-Extended
-          path: PhotoLiteFast*_Extended.zip
+          name: PhotoLiteFast-Windows-x64-Portable
+          path: PhotoLiteFast_*_Windows_x64_Portable.zip
 
-      - name: Publish Portable Extended
+      - name: Publish portable ZIP only
         if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $asset = "PhotoLiteFast$($env:MAJOR)_Extended.zip"
-          $existing = gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name'
-          if ($LASTEXITCODE -ne 0) { throw "Release lookup failed" }
-          if ($existing -notcontains $asset) {
-            gh release upload $env:RELEASE_TAG $asset
-            if ($LASTEXITCODE -ne 0) { throw "Extended upload failed" }
-          }
-          $notes = gh release view $env:RELEASE_TAG --json body --jq '.body'
-          if ($LASTEXITCODE -ne 0) { throw "Release notes lookup failed" }
-          if (($notes -join "\n") -notmatch 'Portable Extended \(recommended\)') {
+          $version = $env:RELEASE_TAG.TrimStart('v')
+          $asset = "PhotoLiteFast_$($version)_Windows_x64_Portable.zip"
+          $tag = $env:RELEASE_TAG
+          $title = "Photo Lite Fast $version — Windows x64 Portable"
+          gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -ne 0) {
             @"
-          ## Windows x64 — Portable, no installation
+          ## Download — Windows 10/11 x64
 
-          **Portable Extended (recommended):** [$asset](https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$asset)
-          Extract the entire ZIP into one folder and run the EXE. Keep the DLLs next to it. Includes OpenEXRCore for additional EXR compressions, including PIZ, DWAA and DWAB.
+          **[Photo Lite Fast $version — Portable ZIP](https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$asset)**
 
-          **Portable Standalone:** PhotoLiteFast$($env:MAJOR).exe alone. Some EXR compressions require the Extended package.
+          Extract the ZIP and run the EXE. No installation required. All required EXR libraries and licenses are included.
 
-          Both distributions use the same executable. RAW support depends on WIC or embedded previews. ACES controls are not a complete OCIO implementation.
+          Fast image viewer with HDR/EXR support and VFX review tools.
 
-          $($notes -join "\n")
+          *by Javi Bravo*
           "@ | Set-Content portable-release-notes.md -Encoding UTF8
-            gh release edit $env:RELEASE_TAG --title "Photo Lite Fast $($env:MAJOR).0 — Portable" --notes-file portable-release-notes.md
-            if ($LASTEXITCODE -ne 0) { throw "Release notes update failed" }
+            gh release create $tag $asset --target $env:GITHUB_SHA --title $title --notes-file portable-release-notes.md --latest
+            if ($LASTEXITCODE -ne 0) { throw "Release creation failed" }
+          } else {
+            $existing = gh release view $tag --json assets --jq '.assets[].name'
+            if ($LASTEXITCODE -ne 0) { throw "Release lookup failed" }
+            if ($existing -notcontains $asset) {
+              gh release upload $tag $asset
+              if ($LASTEXITCODE -ne 0) { throw "Portable ZIP upload failed" }
+            }
           }
