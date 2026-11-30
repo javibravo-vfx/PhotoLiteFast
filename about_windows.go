@@ -2,7 +2,7 @@
 
 package main
 
-const appTitle = "Photo Lite Fast 33.0"
+const appTitle = "Photo Lite Fast 34.0"
 const authorRepo = "https://github.com/javibravo-vfx/PhotoLiteFast"
 
 // No network access or persistent state unless the user opens the link.

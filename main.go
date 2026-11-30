@@ -878,7 +878,7 @@ func showPath(path string) {
 		displayed = current
 		touch(req(current, false))
 	}
-	updateNativeFilenameTitle()
+	refreshTitleLabel()
 	if wasEmpty || wasHDR != isHDR(current) {
 		resizeCanvas()
 	}
@@ -1520,6 +1520,7 @@ func toggleFull() {
 		}{Size: 40}
 		call(user, "GetMonitorInfoW", mon, ptr(&mi))
 		fullscreen = true
+		hideTitleLabel()
 		call(user, "SetWindowLongPtrW", hwnd, n(-16), oldStyle&^0x00cf0000)
 		call(user, "SetWindowPos", hwnd, 0, n(int(mi.Monitor.L)), n(int(mi.Monitor.T)), n(mi.Monitor.w()), n(mi.Monitor.h()), 0x20|0x40)
 	} else {
@@ -1529,6 +1530,7 @@ func toggleFull() {
 		call(user, "SetWindowPos", hwnd, 0, 0, 0, 0, 0, 0x20|1|2|4)
 	}
 	windowRestoring = false
+	requestTitleLabel()
 	if !fullscreen {
 		queueWindowState(hwnd)
 	}
@@ -1825,6 +1827,14 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 }
 func wndProc(h, m, w, l uintptr) uintptr {
 	switch m {
+	case titleLabelMsg:
+		titleLabelPending = false
+		refreshTitleLabel()
+		return 0
+	case 0x86, 0x6, 0x18: // WM_NCACTIVATE, WM_ACTIVATE, WM_SHOWWINDOW
+		result := call(user, "DefWindowProcW", h, m, w, l)
+		requestTitleLabel()
+		return result
 	case 0x14:
 		return 1
 	case 0x111:
@@ -1834,6 +1844,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		}
 		return call(user, "DefWindowProcW", h, m, w, l)
 	case 3: // WM_MOVE
+		requestTitleLabel()
 		queueWindowState(h)
 		return 0
 	case 0x232: // WM_EXITSIZEMOVE: save once at the end of an interactive move/resize.
@@ -1842,12 +1853,14 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		}
 		return 0
 	case 5:
+		if w == 1 {
+			hideTitleLabel()
+		} else {
+			requestTitleLabel()
+		}
 		finishInline(true)
 		width = int(l & 65535)
 		height = int(l >> 16 & 65535)
-		if w != 1 { // SIZE_MINIMIZED has no visible caption.
-			updateNativeFilenameTitle()
-		}
 		resizeCanvas()
 		queueWindowState(h)
 		return 0
@@ -1864,8 +1877,8 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		if !windowRestoring {
 			call(user, "SetWindowPos", h, 0, n(int(r.L)), n(int(r.T)), n(r.w()), n(r.h()), 4|0x10)
 		}
-		updateNativeFilenameTitle()
 		resizeCanvas()
+		requestTitleLabel()
 		queueWindowState(h)
 		return 0
 	case 0x0f:
@@ -1972,6 +1985,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		return 0
 	case 2:
 		shutting = true
+		destroyTitleLabel()
 		if uiWrite != 0 {
 			com(uiWrite, 2)
 		}
@@ -2017,7 +2031,7 @@ func main() {
 	if !register("FotosFastMain", syscall.NewCallback(wndProc), 11) || !register("FotosFastCanvas", syscall.NewCallback(canvasProc), 11) || !register("FotosReviewPanel", syscall.NewCallback(reviewPanelProc), 3) {
 		return
 	}
-	hwnd = call(user, "CreateWindowExW", 0, u("FotosFastMain"), u(appTitle), 0x02cf0000, n(-2147483648), n(-2147483648), n(S(1120)), n(S(740)), 0, 0, instance, 0)
+	hwnd = call(user, "CreateWindowExW", 0, u("FotosFastMain"), u("Photo Lite Fast"), 0x02cf0000, n(-2147483648), n(-2147483648), n(S(1120)), n(S(740)), 0, 0, instance, 0)
 	if hwnd == 0 {
 		return
 	}
@@ -2033,6 +2047,7 @@ func main() {
 	resizeCanvas()
 	show := restoreInitialWindow(hwnd)
 	call(user, "ShowWindow", hwnd, n(show))
+	requestTitleLabel()
 	windowStateReady = true
 	queueWindowState(hwnd)
 	call(user, "SetFocus", canvas)

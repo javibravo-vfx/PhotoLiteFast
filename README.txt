@@ -1,3 +1,9 @@
+V34 — CENTERED FILENAME IN NATIVE TITLE BAR
+- Keep Photo Lite Fast on the left and center the filename and extension.
+- Remove the title flicker caused by displaying the filename at the left first.
+- Preserve the original native Windows title bar, caption buttons and focus behavior.
+- Update the lightweight transparent label only on relevant window and file events; no external launcher or polling.
+
 V33 — NATIVE TITLE CENTERING FIX
 - Replace leading whitespace with a non-whitespace blank Unicode character.
 - Keep centering available when caption geometry or font queries fail.

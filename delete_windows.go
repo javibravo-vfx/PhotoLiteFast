@@ -175,7 +175,7 @@ func clearImageView() {
 	actualEnabled = false
 	idleFull = false
 	call(user, "KillTimer", hwnd, 1)
-	updateNativeFilenameTitle()
+	hideTitleLabel()
 	resizeCanvas()
 	redraw()
 }
