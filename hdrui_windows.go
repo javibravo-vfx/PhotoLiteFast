@@ -9,8 +9,7 @@ import (
 )
 
 func viewerGeometry() viewerLayout {
-	v := makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "")
-	return withWindowCaption(v, captionDIP())
+	return makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "")
 }
 func chromeTopHeight() int    { return S(viewerGeometry().topH) }
 func chromeBottomHeight() int { return S(viewerGeometry().bottomH) }
@@ -77,7 +76,6 @@ func drawHDRTop(dc uintptr) {
 	hdr := isHDR(current)
 	fill(dc, R(0, 0, width, chromeTopHeight()), rgb(27, 27, 29))
 	fill(dc, R(0, chromeTopHeight()-1, width, 1), lineColor)
-	drawWindowCaption(dc)
 	hdrButton(dc, l.open, "open", "open", "", "Open (Ctrl+O)", true)
 	channel := look.Channel
 	if !hdr {
@@ -484,4 +482,3 @@ func drawPixelRow(dc uintptr) {
 	}
 	text(dc, hdrRect(hdrBox{x + w - statusW, y, statusW, 26}), state, c, smallFont, 1)
 }
-

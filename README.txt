@@ -1,25 +1,8 @@
-V30 — UNIFORM WINDOW CAPTION
-- Use one DWM-compatible black background across the entire title bar.
-- Measure the application label so its full name fits.
-- Keep the centered filename and native caption buttons; no toolbar changes.
-
-V29 — NATIVE CAPTION BUTTON CLIPPING FIX
-- Preserve DWM caption-button composition in the extended title bar.
-- Account for the restored resize-frame inset without adding toolbar height.
-- No changes to image rendering, color, review or other controls.
-
-V28 — CENTERED WINDOW TITLE
-- Filename and extension centered in the Windows title bar, not the viewer
-  toolbar. Restores v26 toolbar heights. Uses native DWM caption buttons,
-  preserves resizing and caption drag, and hides caption in fullscreen.
-  If DWM is unavailable, the standard Windows caption is retained.
-- No changes to color processing, decoding or Review.
-
-V27 — CENTERED FILENAME
-- Centered image filename including extension, in the existing SDR toolbar
-  and a compact 22 DIP HDR title row. Long names use middle ellipsis to
-  preserve the extension and frame suffix; hover displays the full name.
-- Hidden in fullscreen. No changes to color processing or Review.
+V31 — RESTORE NATIVE WINDOW CHROME
+- Restore v25/v26 native dark title bar, focus behavior, caption buttons,
+  resizing and fullscreen geometry. Remove the custom caption.
+- The filename returns to the native left-aligned title.
+- Preserve v26 EXR/HDR color metadata and decoder improvements.
 
 V26 — FORMAT-AWARE COLOR METADATA
 - EXR default: ACES Rec.709 display, ACEScg assumed input if no reliable

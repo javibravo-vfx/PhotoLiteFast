@@ -1520,12 +1520,10 @@ func toggleFull() {
 		}{Size: 40}
 		call(user, "GetMonitorInfoW", mon, ptr(&mi))
 		fullscreen = true
-		refreshWindowCaption(hwnd)
 		call(user, "SetWindowLongPtrW", hwnd, n(-16), oldStyle&^0x00cf0000)
 		call(user, "SetWindowPos", hwnd, 0, n(int(mi.Monitor.L)), n(int(mi.Monitor.T)), n(mi.Monitor.w()), n(mi.Monitor.h()), 0x20|0x40)
 	} else {
 		fullscreen = false
-		refreshWindowCaption(hwnd)
 		call(user, "SetWindowLongPtrW", hwnd, n(-16), oldStyle)
 		call(user, "SetWindowPlacement", hwnd, ptr(&oldPlacement))
 		call(user, "SetWindowPos", hwnd, 0, 0, 0, 0, 0, 0x20|1|2|4)
@@ -1826,7 +1824,6 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 	return call(user, "DefWindowProcW", h, m, w, l)
 }
 func wndProc(h, m, w, l uintptr) uintptr {
-	if result, handled := nativeCaptionMessage(h,m,w,l); handled { return result }
 	switch m {
 	case 0x14:
 		return 1
@@ -1848,7 +1845,6 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		finishInline(true)
 		width = int(l & 65535)
 		height = int(l >> 16 & 65535)
-		refreshWindowCaption(h)
 		resizeCanvas()
 		queueWindowState(h)
 		return 0
@@ -1861,7 +1857,6 @@ func wndProc(h, m, w, l uintptr) uintptr {
 	case 0x2e0:
 		dpi = int(w & 65535)
 		fonts()
-		refreshWindowCaption(h)
 		r := (*rect)(unsafe.Pointer(l))
 		if !windowRestoring {
 			call(user, "SetWindowPos", h, 0, n(int(r.L)), n(int(r.T)), n(r.w()), n(r.h()), 4|0x10)
@@ -2029,7 +2024,6 @@ func main() {
 	initReviewPanels()
 	dark := int32(1)
 	call(syscall.NewLazyDLL("dwmapi.dll"), "DwmSetWindowAttribute", hwnd, 20, ptr(&dark), 4)
-	initWindowCaption(hwnd)
 	call(shell, "DragAcceptFiles", hwnd, 1)
 	call(shell, "DragAcceptFiles", canvas, 1)
 	resizeCanvas()
