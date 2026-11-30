@@ -64,3 +64,142 @@ jobs:
               fi
             done
           fi
+
+  extended:
+    name: Build and verify Portable Extended
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build official OpenEXRCore 3.5.2
+        shell: pwsh
+        run: |
+          git init "$env:RUNNER_TEMP/openexr"
+          git -C "$env:RUNNER_TEMP/openexr" remote add origin https://github.com/AcademySoftwareFoundation/openexr.git
+          git -C "$env:RUNNER_TEMP/openexr" fetch --depth 1 origin 69b2604fc76e370615438bdc8d2cd95b9349c12e
+          if ($LASTEXITCODE -ne 0) { throw "OpenEXR fetch failed" }
+          git -C "$env:RUNNER_TEMP/openexr" checkout --detach FETCH_HEAD
+          cmake -S "$env:RUNNER_TEMP/openexr" -B "$env:RUNNER_TEMP/exr-build" -G "Visual Studio 17 2022" -A x64 -DBUILD_SHARED_LIBS=ON -DBUILD_TESTING=OFF -DOPENEXR_BUILD_TOOLS=OFF -DOPENEXR_BUILD_EXAMPLES=OFF -DOPENEXR_BUILD_PYTHON=OFF -DOPENEXR_INSTALL=OFF -DOPENEXR_INSTALL_TOOLS=OFF -DOPENEXR_INSTALL_PKG_CONFIG=OFF -DOPENEXR_FORCE_INTERNAL_IMATH=ON -DOPENEXR_FORCE_INTERNAL_DEFLATE=ON -DOPENEXR_FORCE_INTERNAL_OPENJPH=ON -DOPENEXR_FORCE_INTERNAL_ZSTD=ON -DCMAKE_POLICY_DEFAULT_CMP0091=NEW -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { throw "OpenEXR configure failed" }
+          cmake --build "$env:RUNNER_TEMP/exr-build" --config Release --target OpenEXRCore --parallel 4
+          if ($LASTEXITCODE -ne 0) { throw "OpenEXR build failed" }
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: PhotoLiteFast-win64
+          path: dist
+
+      - name: Assemble portable package and licenses
+        shell: pwsh
+        run: |
+          $major = [regex]::Match((Get-Content README.txt -TotalCount 1), '\d+').Value
+          if (-not $major) { throw "Cannot determine version" }
+          $tag = "v$major.0"
+          if ($env:GITHUB_REF.StartsWith("refs/tags/v")) { $tag = $env:GITHUB_REF_NAME }
+          "MAJOR=$major" >> $env:GITHUB_ENV
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          $pack = New-Item -ItemType Directory -Force portable-extended
+          Copy-Item "dist/PhotoLiteFast$major.exe",README.txt,ACES-LICENSE.txt $pack
+          $dlls = Get-ChildItem "$env:RUNNER_TEMP/exr-build" -Recurse -File -Filter "*.dll" | Where-Object { $_.Name -match '^(OpenEXRCore|Imath).*\.dll$' -and $_.FullName -match '[/\\]Release[/\\]' }
+          $core = @($dlls | Where-Object { $_.Name -like 'OpenEXRCore*' })
+          if ($core.Count -lt 1) { throw "OpenEXRCore DLL missing" }
+          Copy-Item $core[0].FullName "$pack/OpenEXRCore_v_3_5_2_OpenImageIO_v3_2.dll"
+          $dlls | Where-Object { $_.Name -like 'Imath*' } | ForEach-Object { Copy-Item $_.FullName $pack -Force }
+          $lic = New-Item -ItemType Directory -Force "$pack/licenses"
+          $src = "$env:RUNNER_TEMP/openexr"
+          Copy-Item "$src/LICENSE.md" "$lic/OpenEXR-LICENSE.md"
+          Copy-Item "$src/PATENTS" "$lic/OpenEXR-PATENTS.txt"
+          Copy-Item "$src/external/deflate/COPYING" "$lic/libdeflate-LICENSE.txt"
+          Copy-Item "$src/external/OpenJPH/LICENSE" "$lic/OpenJPH-LICENSE.txt"
+          Copy-Item "$src/external/zstd/LICENSE" "$lic/zstd-LICENSE.txt"
+          $imathLicense = Get-ChildItem "$env:RUNNER_TEMP/exr-build/_deps/imath-src" -File -Filter 'LICENSE*' | Select-Object -First 1
+          if (-not $imathLicense) { throw "Imath license missing" }
+          Copy-Item $imathLicense.FullName "$lic/Imath-LICENSE.txt"
+          @"
+          Photo Lite Fast Portable Extended
+          Extract ALL files into the same folder, then run PhotoLiteFast$major.exe.
+          No installer. Keep the DLLs alongside the EXE.
+          OpenEXRCore 3.5.2 built from official source commit 69b2604fc76e370615438bdc8d2cd95b9349c12e:
+          https://github.com/AcademySoftwareFoundation/openexr/tree/v3.5.2
+          The core DLL uses the legacy filename expected by Photo Lite Fast v25 for compatibility.
+          Third-party notices are in licenses/.
+          "@ | Set-Content "$pack/PORTABLE.txt" -Encoding UTF8
+          $vswhere = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC/*/bin/Hostx64/x64/dumpbin.exe" | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $dumpbin) { throw "dumpbin unavailable" }
+          foreach ($dll in (Get-ChildItem $pack -Filter '*.dll')) {
+            $imports = (& $dumpbin.FullName /dependents $dll.FullName | Out-String)
+            Write-Host $imports
+            if ($imports -match '(?i)\b(?:MSVCP|VCRUNTIME|CONCRT)14[0-9_]*\.dll\b') { throw "Unexpected dynamic MSVC runtime dependency" }
+          }
+
+      - name: Smoke test actual Windows decoder
+        shell: pwsh
+        run: |
+          python -m pip install "OpenEXR==3.5.2" "numpy==2.2.6"
+          if ($LASTEXITCODE -ne 0) { throw "Fixture generator install failed" }
+          python tests/create_extended_fixtures.py
+          if ($LASTEXITCODE -ne 0) { throw "Fixture generation failed" }
+          $env:PHOTO_EXR_EXTENDED_FIXTURES = (Resolve-Path tests/extended-fixtures).Path
+          go test -c -o portable-extended/smoke-test.exe .
+          if ($LASTEXITCODE -ne 0) { throw "Smoke test compilation failed" }
+          & ./portable-extended/smoke-test.exe -test.v -test.run '^TestPortableExtendedDecoder$'
+          if ($LASTEXITCODE -ne 0) { throw "Extended decoder smoke test failed" }
+          Remove-Item portable-extended/smoke-test.exe
+
+      - name: Create Extended ZIP
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:GITHUB_REF.StartsWith('refs/tags/v')) {
+            gh release download $env:RELEASE_TAG --pattern "PhotoLiteFast$($env:MAJOR).exe" --dir portable-extended --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Standalone release executable missing" }
+          }
+          Compress-Archive -Path portable-extended/* -DestinationPath "PhotoLiteFast$($env:MAJOR)_Extended.zip" -CompressionLevel Optimal -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhotoLiteFast-Portable-Extended
+          path: PhotoLiteFast*_Extended.zip
+
+      - name: Publish Portable Extended
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $asset = "PhotoLiteFast$($env:MAJOR)_Extended.zip"
+          $existing = gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name'
+          if ($LASTEXITCODE -ne 0) { throw "Release lookup failed" }
+          if ($existing -notcontains $asset) {
+            gh release upload $env:RELEASE_TAG $asset
+            if ($LASTEXITCODE -ne 0) { throw "Extended upload failed" }
+          }
+          $notes = gh release view $env:RELEASE_TAG --json body --jq '.body'
+          if ($LASTEXITCODE -ne 0) { throw "Release notes lookup failed" }
+          if (($notes -join "\n") -notmatch 'Portable Extended \(recommended\)') {
+            @"
+          ## Windows x64 — Portable, no installation
+
+          **Portable Extended (recommended):** [$asset](https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$asset)
+          Extract the entire ZIP into one folder and run the EXE. Keep the DLLs next to it. Includes OpenEXRCore for additional EXR compressions, including PIZ, DWAA and DWAB.
+
+          **Portable Standalone:** PhotoLiteFast$($env:MAJOR).exe alone. Some EXR compressions require the Extended package.
+
+          Both distributions use the same executable. RAW support depends on WIC or embedded previews. ACES controls are not a complete OCIO implementation.
+
+          $($notes -join "\n")
+          "@ | Set-Content portable-release-notes.md -Encoding UTF8
+            gh release edit $env:RELEASE_TAG --title "Photo Lite Fast $($env:MAJOR).0 — Portable" --notes-file portable-release-notes.md
+            if ($LASTEXITCODE -ne 0) { throw "Release notes update failed" }
+          }

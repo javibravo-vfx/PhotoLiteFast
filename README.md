@@ -4,9 +4,9 @@
 
 ## Descargas — Windows 10/11 x64
 
-**Portable Extended (recomendada para VFX):** ZIP con el EXE y las bibliotecas OpenEXRCore. Descomprimir todo en una carpeta y ejecutar el EXE. No requiere instalación. No separar el EXE de las DLL. Incluye soporte experimental para EXR PIZ, PXR24, B44/B44A, DWAA/DWAB y otros formatos compatibles con el backend.
+**[Portable Extended (recomendada para VFX)](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v25.0/PhotoLiteFast25_Extended.zip):** ZIP con el EXE y las bibliotecas OpenEXRCore. Descomprimir todo en una carpeta y ejecutar el EXE. No requiere instalación. No separar el EXE de las DLL. Incluye soporte experimental para EXR PIZ, PXR24, B44/B44A, DWAA/DWAB y otros formatos compatibles con el backend.
 
-**Portable Standalone:** EXE único, sin DLL adicionales. Abre imágenes comunes, HDR y EXR sin compresión, RLE, ZIPS y ZIP. No incluye el backend EXR extendido.
+**[Portable Standalone](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v25.0/PhotoLiteFast25.exe):** EXE único, sin DLL adicionales. Abre imágenes comunes, HDR y EXR sin compresión, RLE, ZIPS y ZIP. No incluye el backend EXR extendido.
 
 [Ver descargas de la última release](https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest)
 
@@ -28,4 +28,4 @@ go test ./...
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast25.exe .
 ```
 
-GitHub Actions compila y prueba el núcleo en cada push. Los tags `v*` activan la publicación de release.
+GitHub Actions compila el EXE, construye OpenEXRCore 3.5.2 desde el código oficial, verifica los decodificadores en Windows y publica el ZIP Extended portable junto con el EXE. El ZIP incluye las licencias de las dependencias.
