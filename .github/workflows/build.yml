@@ -37,18 +37,30 @@ jobs:
         run: |
           mkdir -p dist
           go build -trimpath -ldflags="-s -w -H windowsgui" -o "dist/PhotoLiteFast${{ steps.ver.outputs.major }}.exe" .
-          cp README.txt dist/
+          cp README.txt ACES-LICENSE.txt dist/
+          git archive --format=zip --output="dist/PhotoLiteFast${{ steps.ver.outputs.major }}_codigo.zip" HEAD
 
       - uses: actions/upload-artifact@v4
         with:
           name: PhotoLiteFast-win64
           path: dist/
 
-      - name: Release (tag o main)
-        if: startsWith(github.ref, 'refs/tags/v') || (github.ref == 'refs/heads/main' && steps.ver.outputs.major == '25')
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.ver.outputs.major }}.0
-          name: Photo Lite Fast ${{ steps.ver.outputs.major }}.0
-          make_latest: true
-          files: dist/*
+      - name: Publish release assets
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAJOR: ${{ steps.ver.outputs.major }}
+        run: |
+          set -euo pipefail
+          tag="v${MAJOR}.0"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then tag="$GITHUB_REF_NAME"; fi
+          if ! gh release view "$tag" --json tagName >/dev/null 2>&1; then
+            gh release create "$tag" dist/* --target "$GITHUB_SHA" --title "Photo Lite Fast $MAJOR.0" --latest --generate-notes
+          else
+            existing=$(gh release view "$tag" --json assets --jq '.assets[].name')
+            for f in dist/*; do
+              if ! grep -Fxq "$(basename "$f")" <<< "$existing"; then
+                gh release upload "$tag" "$f"
+              fi
+            done
+          fi
