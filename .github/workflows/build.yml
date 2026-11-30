@@ -11,6 +11,33 @@ permissions:
   contents: write
 
 jobs:
+  release-notes:
+    name: Refresh generic release descriptions
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Add changelogs to recent releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for tag in $(gh release list --limit 8 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName'); do
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+$ ]] || continue
+            body=$(gh release view "$tag" --json body --jq .body)
+            # Do not overwrite manually curated notes.
+            [[ "$body" == "## Download — Windows 10/11 x64"* ]] || continue
+            if git show "$tag:README.txt" > /tmp/release-readme.txt &&
+              python scripts/release_notes.py "$tag" --readme /tmp/release-readme.txt --output /tmp/release-notes.md; then
+              gh release edit "$tag" --notes-file /tmp/release-notes.md
+            else
+              echo "No matching changelog for $tag; keeping existing notes."
+            fi
+          done
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -158,17 +185,8 @@ jobs:
           $title = "Photo Lite Fast $version — Windows x64 Portable"
           gh release view $tag --json tagName 2>$null
           if ($LASTEXITCODE -ne 0) {
-            @"
-          ## Download — Windows 10/11 x64
-
-          **[Photo Lite Fast $version — Portable ZIP](https://github.com/$env:GITHUB_REPOSITORY/releases/download/$tag/$asset)**
-
-          Extract the ZIP and run the EXE. No installation required. All required EXR libraries and licenses are included.
-
-          Fast image viewer with HDR/EXR support and VFX review tools.
-
-          *by Javi Bravo*
-          "@ | Set-Content portable-release-notes.md -Encoding UTF8
+            python scripts/release_notes.py $tag
+            if ($LASTEXITCODE -ne 0) { throw "Release notes generation failed" }
             gh release create $tag $asset --target $env:GITHUB_SHA --title $title --notes-file portable-release-notes.md --latest
             if ($LASTEXITCODE -ne 0) { throw "Release creation failed" }
           } else {
