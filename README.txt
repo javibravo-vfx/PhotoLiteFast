@@ -1,3 +1,8 @@
+V33 — NATIVE TITLE CENTERING FIX
+- Replace leading whitespace with a non-whitespace blank Unicode character.
+- Keep centering available when caption geometry or font queries fail.
+- Preserve native window frame, controls, colors and focus behavior.
+
 V32 — NATIVE FILENAME TITLE ALIGNMENT
 - Approximate filename centering using measured spacing in the native title string.
 - No custom caption drawing, window styles, color or focus changes.
