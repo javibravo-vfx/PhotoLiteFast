@@ -116,7 +116,10 @@ func nativeCaptionMessage(h,m,w,l uintptr) (uintptr,bool) {
 func drawWindowCaption(dc uintptr) {
 	h:=captionPixels()
 	if h<=0 || width<=0 { return }
-	fill(dc,R(0,0,width,h),rgb(32,32,32))
+	// Use the same black DWM-compatible background across the entire
+	// caption, including the native button area. Do not introduce a
+	// differently colored opaque strip.
+	fill(dc, R(0,0,width,h), rgb(0,0,0))
 	// DWM renders minimize/maximize/close itself. Reserve its actual
 	// button bounds where available (relative to the outer window).
 	right:=S(150)
@@ -127,29 +130,25 @@ func drawWindowCaption(dc uintptr) {
 		call(user,"ScreenToClient",hwnd,ptr(&p))
 		if p.X>0 && int(p.X)<width { right=max(right,width-int(p.X)+S(8)) }
 	}
-	// A black GDI background in the extended frame has zero alpha for
-	// DWM composition. The native caption buttons must not be covered by
-	// the opaque toolbar bitmap.
-	fill(dc, R(max(0,width-right),0,min(width,right),h), rgb(0,0,0))
-	ico:=call(user,"SendMessageW",hwnd,0x7f,0,0)
+ 	ico:=call(user,"SendMessageW",hwnd,0x7f,0,0)
 	if ico==0 { ico=call(user,"LoadIconW",instance,1) }
 	if ico!=0 {
 		z:=min(S(16),h)
 		call(user,"DrawIconEx",dc,n(S(8)),n((h-z)/2),ico,n(z),n(z),0,0,3)
 	}
-	left:=S(120)
-	label:="Photo Lite Fast"
-	if current=="" { label=appTitle }
-	text(dc,R(S(30),0,max(0,left-S(34)),h),label,muted,font,0)
+	label := "Photo Lite Fast"
+	if current == "" { label = appTitle }
+	call(gdi,"SelectObject",dc,font)
+	measure := func(s string) int {
+		m := R(0,0,0,0)
+		call(user,"DrawTextW",dc,u(s),n(-1),ptr(&m),0x400|0x20|0x800)
+		return m.w()
+	}
+	left := S(30) + measure(label) + S(12)
+	text(dc,R(S(30),0,max(0,min(left,width-right)-S(30)),h),label,muted,font,0)
 	if current!="" {
 		b:=centeredCaptionBox(width,h,left,right)
 		r:=R(b.x,b.y,b.w,b.h)
-		call(gdi,"SelectObject",dc,font)
-		measure:=func(s string) int {
-			m:=R(0,0,0,0)
-			call(user,"DrawTextW",dc,u(s),n(-1),ptr(&m),0x400|0x20|0x800)
-			return m.w()
-		}
 		name:=fitViewerFilename(filepath.Base(current),max(0,r.w()-S(8)),measure)
 		text(dc,r,name,fg,font,1)
 	}

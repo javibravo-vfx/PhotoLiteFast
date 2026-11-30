@@ -1,3 +1,8 @@
+V30 — UNIFORM WINDOW CAPTION
+- Use one DWM-compatible black background across the entire title bar.
+- Measure the application label so its full name fits.
+- Keep the centered filename and native caption buttons; no toolbar changes.
+
 V29 — NATIVE CAPTION BUTTON CLIPPING FIX
 - Preserve DWM caption-button composition in the extended title bar.
 - Account for the restored resize-frame inset without adding toolbar height.
