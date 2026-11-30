@@ -175,7 +175,7 @@ func clearImageView() {
 	actualEnabled = false
 	idleFull = false
 	call(user, "KillTimer", hwnd, 1)
-	call(user, "SetWindowTextW", hwnd, u("Photo Lite Fast 23.0"))
+	call(user, "SetWindowTextW", hwnd, u(appTitle))
 	resizeCanvas()
 	redraw()
 }

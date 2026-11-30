@@ -4,6 +4,7 @@ package main
 type viewerLayout struct {
 	hdrLayout
 	topH, bottomH  int
+	filename hdrBox
 	pixelInline    bool
 	pixelX, pixelW int
 }
@@ -44,6 +45,20 @@ func makeViewerLayout(w int, hdr, inspector bool) viewerLayout {
 		for i := range l.sliders {
 			l.sliders[i] = hdrBox{start + i*(sw+gap), y, sw, 34}
 		}
+	}
+	// Keep the filename centered on the whole window, never in the
+	// asymmetric gap between buttons. SDR can reuse its existing toolbar.
+	// HDR needs a thin dedicated row above the color controls.
+	if hdr {
+		const titleH = 22
+		v.filename = hdrBox{12, 0, w-24, titleH}
+		v.topH += titleH
+		for _, b := range []*hdrBox{&l.open, &l.channel, &l.layer, &l.review, &l.inspect, &l.reset, &l.full, &l.display, &l.sliders[0], &l.sliders[1], &l.sliders[2]} {
+			b.y += titleH
+		}
+	} else {
+		left := max(l.inspect.x+l.inspect.w+12, w-l.full.x+12)
+		v.filename = hdrBox{left, 0, w-2*left, v.topH}
 	}
 	// Navigation always at right of metadata, before HDR input controls.
 	end := w - 8

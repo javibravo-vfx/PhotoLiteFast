@@ -7,7 +7,7 @@ func TestUnifiedLayout(t *testing.T) {
 		for _, hdr := range []bool{false, true} {
 			for _, inspect := range []bool{false, true} {
 				l := makeViewerLayout(w, hdr, inspect)
-				top := []hdrBox{l.open, l.channel, l.inspect, l.review, l.full}
+				top := []hdrBox{l.open, l.channel, l.inspect, l.review, l.full, l.filename}
 				bottom := []hdrBox{l.meta, l.previous, l.count, l.next}
 				if hdr {
 					top = append(top, l.layer, l.reset, l.display)

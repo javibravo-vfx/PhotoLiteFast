@@ -1,3 +1,9 @@
+V27 — CENTERED FILENAME
+- Centered image filename including extension, in the existing SDR toolbar
+  and a compact 22 DIP HDR title row. Long names use middle ellipsis to
+  preserve the extension and frame suffix; hover displays the full name.
+- Hidden in fullscreen. No changes to color processing or Review.
+
 V26 — FORMAT-AWARE COLOR METADATA
 - EXR default: ACES Rec.709 display, ACEScg assumed input if no reliable
   pixel encoding metadata is present. Radiance HDR default: sRGB display,
