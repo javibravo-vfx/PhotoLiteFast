@@ -205,14 +205,14 @@ func drawMultiGPU(r rectF, p *pixels) {
 	if !hg && !hm {
 		return
 	}
-	c := rgba(0xffaeb8, 1)
+	c := rgba(0xe6c724, 1)
 	var b uintptr
 	if failed(com(target, 8, ptr(&c[0]), 0, ptr(&b))) || b == 0 {
 		return
 	}
 	defer com(b, 2)
 	if hm {
-		v := rgba(0xffaeb8, .13)
+		v := rgba(0xe6c724, .13)
 		com(b, 8, ptr(&v[0]))
 		com(target, 17, ptr(&m), b)
 		com(b, 8, ptr(&c[0]))

@@ -26,6 +26,13 @@ var editingPoint = -1
 var resizingCorner = -1
 var erasing bool
 var eraseBase []mark
+var erasePreview []mark
+var eraseLast reviewPoint
+var eraseStarted bool
+var eraseSegments bool
+var reviewFontStyle = "clean"
+var reviewPinStyle = "solid"
+var reviewPinFill uint32
 var moveStart reviewPoint
 var moveOriginal mark
 var reviewPaths = map[string]string{}
@@ -126,7 +133,7 @@ func cancelMark() {
 }
 func screenToMark(pt point, allowOutside bool) (reviewPoint, bool) {
 	p := currentPixels()
-	if p == nil || cache[request{current, false}] == nil {
+	if p == nil || cache[req(current, false)] == nil {
 		return reviewPoint{}, false
 	}
 	r := imageRect(p)
@@ -235,12 +242,21 @@ func beginMark(pt point) bool {
 	if reviewTool == "eraser" {
 		erasing = true
 		eraseBase = snapshot(d.Marks)
+		erasePreview = snapshot(d.Marks)
+		eraseStarted = false
 		call(user, "SetCapture", canvas)
 		eraseAt(pt)
 		return true
 	}
 
 	m := mark{Kind: reviewTool, Points: []reviewPoint{a}, Color: reviewColor, Width: float64(S(reviewWidth)) / s, FontSize: float64(S(reviewFontSize)) / s}
+	if m.Kind == "text" || m.Kind == "pin" {
+		m.Font = reviewFontStyle
+	}
+	if m.Kind == "pin" {
+		m.PinStyle = reviewPinStyle
+		m.PinFill = reviewPinFill
+	}
 	if reviewTool == "arrow" {
 		m.StartTip = defaultStartTip
 		m.EndTip = defaultEndTip
@@ -294,7 +310,7 @@ func moveMark(pt point) {
 		}
 	} else if draft.Kind == "pen" {
 		b := draft.Points[len(draft.Points)-1]
-		if math.Hypot(a.X-b.X, a.Y-b.Y)*scale(currentPixels()) < 1.4 || len(draft.Points) >= 20000 {
+		if math.Hypot(a.X-b.X, a.Y-b.Y)*scale(currentPixels()) < .65 || len(draft.Points) >= 20000 {
 			return
 		}
 		draft.Points = append(draft.Points, a)
@@ -316,6 +332,9 @@ func endMark(pt point) {
 	}
 	moveMark(pt)
 	m := *draft
+	if movingIndex < 0 && m.Kind == "pen" {
+		m.Points = simplifyInk(m.Points, m.Width)
+	}
 	mi := movingIndex
 	rc := resizingCorner
 	resizingCorner = -1
@@ -352,6 +371,9 @@ func endMark(pt point) {
 	redraw()
 }
 func shownMarks(d *reviewDoc) []mark {
+	if erasing {
+		return erasePreview
+	}
 	if groupMoving && groupPreview != nil {
 		return groupPreview
 	}
@@ -515,6 +537,10 @@ func reviewAction(a string) bool {
 		return false
 	}
 	switch a {
+	case "rveraseobject":
+		eraseSegments = false
+	case "rverasesegment":
+		eraseSegments = true
 	case "rvreview":
 		toggleReview()
 	case "rvundo":
@@ -592,7 +618,49 @@ func reviewAction(a string) bool {
 		}
 		applySelection(func(m *mark) { m.Width = float64(S(reviewWidth)) / scale(currentPixels()); m.ink = nil })
 	default:
-		if strings.HasPrefix(a, "rvtip:") {
+		if strings.HasPrefix(a, "rvfont:") {
+			style := strings.TrimPrefix(a, "rvfont:")
+			if validFont(style) {
+				reviewFontStyle = style
+				applySelection(func(m *mark) {
+					if m.Kind == "text" || m.Kind == "pin" {
+						m.Font = style
+					}
+				})
+			}
+		} else if strings.HasPrefix(a, "rvpinfill:") {
+			var v uint32
+			if _, e := fmt.Sscanf(a, "rvpinfill:%d", &v); e == nil && v <= 0x1000000 {
+				reviewPinFill = v
+				applySelection(func(m *mark) {
+					if m.Kind == "pin" {
+						m.PinFill = v
+					}
+				})
+			}
+		} else if strings.HasPrefix(a, "rvpin:") {
+			style := strings.TrimPrefix(a, "rvpin:")
+			if validPin(style) {
+				reviewPinStyle = style
+				applySelection(func(m *mark) {
+					if m.Kind == "pin" {
+						m.PinStyle = style
+					}
+				})
+			}
+		} else if strings.HasPrefix(a, "rvpreset:") {
+			var i int
+			if _, e := fmt.Sscanf(a, "rvpreset:%d", &i); e == nil && i >= 0 && i < len(markupPresets) {
+				p := markupPresets[i]
+				cancelMark()
+				selectIndices(nil)
+				reviewColor = p.Color
+				reviewWidth = p.Width
+				reviewFontSize = p.Size
+				reviewFontStyle = p.Font
+				reviewTool = p.Tool
+			}
+		} else if strings.HasPrefix(a, "rvtip:") {
 			parts := strings.Split(a, ":")
 			if len(parts) == 3 && validTip(parts[2]) && parts[2] != "" {
 				if parts[1] == "start" {
@@ -707,17 +775,16 @@ func drawMarks(rt, df, wf, style uintptr, marks []mark, extra *mark, sx, sy, tx,
 			com(rt, 20, uintptr(unsafe.Pointer(&v)), brush, f32(w), style)
 		}
 	}
-	drawText := func(s string, x, y, sz float64, color uint32, shadow, center bool) {
+	drawText := func(s string, x, y, sz float64, color uint32, shadow, center bool, font string, weight uintptr) {
 		if wf == 0 || s == "" {
 			return
 		}
-		layout, lw, lh := newReviewLayout(wf, s, sz)
+		layout, lw, lh := newReviewLayout(wf, s, sz, font, weight)
 		if layout == 0 {
 			return
 		}
 		defer com(layout, 2)
 		if center {
-			x += pinOpticalOffset(s, sz)
 			var over [4]float32
 			if !failed(com(layout, 61, uintptr(unsafe.Pointer(&over[0])))) {
 				x -= (lw + float64(over[2]) - float64(over[0])) / 2
@@ -742,6 +809,11 @@ func drawMarks(rt, df, wf, style uintptr, marks []mark, extra *mark, sx, sy, tx,
 		}
 		a, b := m.Points[0], m.Points[len(m.Points)-1]
 		w := m.Width
+		if m.eraseGhost {
+			com(brush, 4, f32(.22))
+		} else {
+			com(brush, 4, f32(1))
+		}
 		set(m.Color, 1)
 		switch m.Kind {
 		case "pen":
@@ -792,16 +864,20 @@ func drawMarks(rt, df, wf, style uintptr, marks []mark, extra *mark, sx, sy, tx,
 			l, t, r, bot := bounds(a, b)
 			ellipse((l+r)/2, (t+bot)/2, (r-l)/2, (bot-t)/2, false, w)
 		case "text":
-			drawText(m.Text, a.X, a.Y, m.FontSize, m.Color, true, false)
+			drawText(m.Text, a.X, a.Y, m.FontSize, m.Color, true, false, m.Font, 400)
 		case "pin":
 			sz := m.FontSize
-			set(0, 0.85)
-			ellipse(a.X, a.Y, sz*.72, sz*.72, true, w)
+			radius := pinRadius(m)
+			edge := math.Max(sz*.065, math.Min(w*.7, sz*.13))
+			bg, numColor, opacity := pinFillColor(m)
+			set(0, .45)
+			ellipse(a.X+sz*.035, a.Y+sz*.055, radius+edge*.6, radius+edge*.6, true, w)
+			set(bg, opacity)
+			ellipse(a.X, a.Y, radius, radius, true, w)
 			set(m.Color, 1)
-			ellipse(a.X, a.Y, sz*.72, sz*.72, false, w*.7)
-			num := fmt.Sprint(m.Number)
-			drawText(num, a.X, a.Y, sz*math.Min(1, 2.3/float64(len(num))), m.Color, false, true)
-			drawText(m.Text, a.X+sz, a.Y-sz*.60, sz, m.Color, true, false)
+			ellipse(a.X, a.Y, radius, radius, false, edge)
+			drawText(fmt.Sprint(m.Number), a.X, a.Y, pinNumberSize(m), numColor, false, true, "clean", 600)
+			drawText(m.Text, a.X+sz, a.Y-sz*.60, sz, m.Color, true, false, m.Font, 400)
 		}
 	}
 	for _, m := range marks {
@@ -821,7 +897,7 @@ func overlay(p *pixels, d rectF) {
 	if doc == nil {
 		return
 	}
-	if len(doc.Marks) == 0 && draft == nil && inlineEdit == 0 && !marqueeActive {
+	if len(doc.Marks) == 0 && draft == nil && inlineEdit == 0 && !marqueeActive && !erasing {
 		return
 	}
 	if uiWrite == 0 {
@@ -883,9 +959,10 @@ func exportReviewFormat(copyToClipboard bool, format reviewExport) {
 			return
 		}
 	}
-	p := cache[request{path, true}]
+	fullReq, previewReq := req(path, true), req(path, false)
+	p := cache[fullReq]
 	if p == nil {
-		if v := cache[request{path, false}]; v != nil && v.w == v.origW && v.h == v.origH {
+		if v := cache[req(path, false)]; v != nil && v.w == v.origW && v.h == v.origH {
 			p = v
 		}
 	}
@@ -897,10 +974,10 @@ func exportReviewFormat(copyToClipboard bool, format reviewExport) {
 			// Decode directly to exact bounded size using WIC Fant resampling.
 			// Only reuse cached images when their dimensions match the requested export.
 			if p == nil || p.w > 3840 || p.h > 2160 {
-				p = decodeSized(request{path, false}, 0, 3840, 2160)
+				p = decodeSized(previewReq, 0, 3840, 2160)
 			}
 		} else if p == nil {
-			p = decode(request{path, true}, 0)
+			p = decode(fullReq, 0)
 		}
 		out := composite(p, marks)
 		r := result{review: true, reviewStatus: "Could not render review"}
@@ -1017,7 +1094,7 @@ func composite(p *pixels, marks []mark) *pixels {
 			return nil
 		}
 	}
-	out := &pixels{p.w, p.h, p.origW, p.origH, make([]byte, len(p.data)), p.fileSize}
+	out := &pixels{w: p.w, h: p.h, origW: p.origW, origH: p.origH, data: make([]byte, len(p.data)), fileSize: p.fileSize, info: p.info}
 	const tile = 2048
 	for y := 0; y < p.h; y += tile {
 		for x := 0; x < p.w; x += tile {
@@ -1160,7 +1237,7 @@ func overlayCPU(dc uintptr, p *pixels, r rectF) {
 			call(gdi, fn, dc, n(int(a.X)), n(int(a.Y)), n(int(b.X)), n(int(b.Y)))
 		case "text", "pin":
 			sz := max(1, int(m.FontSize*s))
-			f := call(gdi, "CreateFontW", n(-sz), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, u("Segoe UI"))
+			f := call(gdi, "CreateFontW", n(-sz), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, u(fontFamily(m.Font)))
 			defer call(gdi, "DeleteObject", f)
 			of := call(gdi, "SelectObject", dc, f)
 			defer call(gdi, "SelectObject", dc, of)
@@ -1219,7 +1296,7 @@ func drawSelection(m mark, r rectF, p *pixels) {
 	}
 	sx, sy := float64(r.R-r.L)/float64(p.origW), float64(r.B-r.T)/float64(p.origH)
 	conv := func(a reviewPoint) reviewPoint { return reviewPoint{float64(r.L) + a.X*sx, float64(r.T) + a.Y*sy} }
-	color := rgba(0xffaeb8, 1)
+	color := rgba(0xe6c724, 1)
 	var brush uintptr
 	if failed(com(target, 8, uintptr(unsafe.Pointer(&color)), 0, uintptr(unsafe.Pointer(&brush)))) || brush == 0 {
 		return
@@ -1240,20 +1317,20 @@ func drawSelection(m mark, r rectF, p *pixels) {
 		}
 		for i, pt := range pts {
 			q := conv(pt)
-			sz := float64(S(4))
+			sz := float64(S(3))
 			if m.Kind == "arrow" && i == 1 {
-				sz = float64(S(4))
+				sz = float64(S(3))
 				v := [4]float32{float32(q.X), float32(q.Y), float32(sz), float32(sz)}
 				set(0x202020)
 				com(target, 21, ptr(&v[0]), brush)
-				set(0xffaeb8)
+				set(0xe6c724)
 				com(target, 20, ptr(&v[0]), brush, f32(1.5), 0)
 				continue
 			}
 			v := rectF{float32(q.X - sz), float32(q.Y - sz), float32(q.X + sz), float32(q.Y + sz)}
 			set(0x202020)
 			com(target, 17, uintptr(unsafe.Pointer(&v)), brush)
-			set(0xffaeb8)
+			set(0xe6c724)
 			com(target, 16, uintptr(unsafe.Pointer(&v)), brush, f32(1.5), 0)
 		}
 	}
@@ -1297,19 +1374,32 @@ func eraseAt(pt point) {
 	if !ok {
 		return
 	}
-	d := activeDoc()
-	if d == nil {
-		return
+	if !eraseStarted {
+		eraseLast = a
+		eraseStarted = true
 	}
-	out := make([]mark, 0, len(d.Marks))
-	tol := 8 / scale(currentPixels())
-	for _, m := range d.Marks {
-		if !hitMark(m, a, tol) {
+	tol := float64(S(7)) / scale(currentPixels())
+	out := make([]mark, 0, len(erasePreview))
+	changed := false
+	for _, m := range erasePreview {
+		if m.eraseGhost || !sweepHits(m, eraseLast, a, tol) {
+			out = append(out, m)
+			continue
+		}
+		changed = true
+		if eraseSegments && m.Kind == "pen" {
+			for _, q := range cutPen(m, eraseLast, a, tol) {
+				prepareInk(&q)
+				out = append(out, q)
+			}
+		} else {
+			m.eraseGhost = true
 			out = append(out, m)
 		}
 	}
-	if len(out) != len(d.Marks) {
-		d.Marks = out
+	eraseLast = a
+	if changed {
+		erasePreview = out
 		call(user, "InvalidateRect", canvas, 0, 0)
 	}
 }
@@ -1318,15 +1408,20 @@ func finishErase(commit bool) {
 		return
 	}
 	erasing = false
-	d := activeDoc()
-	if d != nil {
-		now := d.Marks
-		d.Marks = eraseBase
-		if commit && len(now) != len(eraseBase) {
-			d.change(now)
+	if d := activeDoc(); d != nil && commit {
+		out := make([]mark, 0, len(erasePreview))
+		for _, m := range erasePreview {
+			if !m.eraseGhost {
+				out = append(out, m)
+			}
+		}
+		if !sameMarks(eraseBase, out) {
+			d.change(out)
 		}
 	}
 	eraseBase = nil
+	erasePreview = nil
+	eraseStarted = false
 	call(user, "ReleaseCapture")
 	redraw()
 }

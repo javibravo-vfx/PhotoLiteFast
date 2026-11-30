@@ -1,4 +1,56 @@
-PHOTO LITE FAST 14.0 — VFX REVIEW
+V25 — ABOUT
+- Right-click > About Photo Lite Fast: version and credit by Javi Bravo.
+- Optional browser link to the official Photo Lite Fast GitHub repository.
+- No changes to rendering, image navigation, review or persistence.
+
+V24 — REVIEW POLISH
+- Freehand: denser mouse samples, corner-aware filtering, smoother pressure
+  simulation, curved outline and conservative final simplification.
+- Eraser (X): native circular cursor, swept-path hit testing; touched objects
+  fade during the gesture and are removed on release. Esc cancels. Stroke mode
+  splits freehand strokes; other objects are still removed whole. One Undo per
+  gesture. No extra disk files or settings.
+- Select a text or numbered note (or use T / N): Clean (Segoe UI), Hand
+  (Segoe Print), Script (Segoe Script). Fonts supplied by Windows, not bundled.
+  Font choice is saved per annotation, including in-place edit and export.
+- Numbered markers: Solid / Ring, independent Fill palette, contrast-aware
+  bold numerals, optical ink-bounds centering and S/M/L sizes.
+- Notes panel > Presets: Comp, Paint, Tracking, Cleanup, Extend. Presets set
+  color, stroke, text size, font and tool for the next mark.
+- Existing version-1 review JSON remains readable; additional optional fields
+  font, pin_style and pin_fill are ignored by old builds (old builds may lose
+  those properties when re-saving). Clear All and dirty-state semantics retained.
+- 73 Linux core unit tests passed and Windows x64 EXE and test binary compiled.
+  Native Windows visual and interaction validation is still pending. This is a
+  native implementation inspired by Excalidraw, not its original brush engine.
+
+V23 — REVIEW SAVE STATE FIX
+- Compare changes to last saved or loaded annotation content.
+- New review cleared to empty does not prompt on exit. Clearing a saved
+  review still requires Save to remove its sidecar. Undo/Redo back to the
+  saved state is clean. No new settings or files.
+
+V22 — COMPACT UNIFIED VIEWER (supersedes earlier layout descriptions below)
+- One compact UI for all formats. JPEG/PNG/TIFF/other standard images and RAW
+  previews do not show exposure, gamma, saturation, Input, Display or AOV.
+- EXR/HDR: short centered scales, Display in top bar, Input and detection status
+  in footer. Layout adapts to available logical window width.
+- RGBA solo keys R/G/B/A and C return to RGB on all supported image formats
+  outside Review. Pixel Inspector works on ordinary decoded 8-bit WIC pixels
+  and original floating-point HDR values; preview indicator for downsampled data.
+- Fit, Fill, 1:1 and floating compact zoom controls in both formats.
+- Review: left vertical tools, right scrollable annotation list and contextual
+  property panel, compact top utilities. Click list entries to select, double-click
+  text entries to edit. PNG/JPG/JPG 4K exports remain independent buttons.
+- Preserves JSON schema, automatic saved review visibility, window-state file,
+  safe recycle, graphics acceleration, optional OpenEXRCore DLLs, and RAW preview
+  limitations. No added runtime dependencies or persistent settings.
+- The design mockup's independent visibility per annotation, opacity control,
+  notes tab and histogram are not implemented in this revision.
+- Linux core tests and Windows x64 cross-compilation performed; Windows visual
+  validation and measured interaction latency remain pending.
+
+PHOTO LITE FAST 25.0 — VFX REVIEW
 Native portable Windows 10/11 x64 viewer. No install, browser, account,
 network service, external runtime or bundled Electron.
 
@@ -44,7 +96,7 @@ Export: 8-bit RGBA PNG, not a color-managed VFX interchange format; full size up
 to 100 MP. Animated/multipage images: first frame/page. Codec support depends
 on installed Windows codecs. EXR/DPX not built in.
 
-Build: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast13.exe .
+Build: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast16.exe .
 Unit tests (portable model): go test ./...
 Cross-compiled Windows binary; GUI, clipboard, export and performance must still
 be verified on Windows. Unsigned executable may trigger SmartScreen.
@@ -153,3 +205,146 @@ No new persistent preferences, INI or registry settings. A single background
 worker reads and validates sidecars; pending requests are coalesced and stale
 results discarded. Image decoding, caching, zoom and export remain unchanged.
 Windows GUI testing remains required.
+
+VERSION 15.0 COPY AND RECYCLE
+Delete in viewer mode copies the clean image at original resolution to the
+Windows clipboard before moving the original file to the Recycle Bin. No
+confirmation; repeated keydown is ignored. If copying fails or recycling
+is unavailable, the original is kept. The .review.json is left intact.
+Unsaved reviews must be saved first. Review mode retains annotation Delete.
+Windows shell operation and clipboard require real Windows validation.
+
+VERSION 16.0 INSTANT DELETE
+Delete in viewer mode immediately removes the current image from the navigation
+list and advances to the next image (previous at the end), or restores the
+original empty-state screen. No clipboard copy, confirmation, or image decode
+is required. A serialized background worker recycles the original and matching
+.review.json, if present. If recycling fails, the image is restored to the list
+when still present and an error is shown. A failed image operation leaves the
+sidecar untouched. If the image succeeds but the sidecar fails, an error is
+shown; there is no permanent-delete fallback. Pending file operations finish
+before normal close. Review mode still uses Delete to remove annotations.
+
+VERSION 17.0 — HDR / EXR / RAW PREVIEW
+The existing native Win32/Direct2D viewer is written in Go; it has not been
+rewritten in C++. The standard EXE adds independent scene-linear float32
+readers for scanline OpenEXR (NONE, RLE, ZIPS, ZIP) and Radiance RGBE HDR.
+Both HALF and FLOAT EXR channels, named RGB layers and scalar channels work.
+The EXR data window is the displayed image; deep data and subsampled display
+channels are not supported. Maximum full-resolution float data: 34 million
+pixels (larger inputs use a preview; full-resolution export may be unavailable).
+Auto input: chromaticities / ACES container flag when available; EXR without
+metadata assumes ACEScg, HDR without metadata assumes Linear sRGB. Manual
+input settings override the assumption. Color settings are session-wide.
+Color button (only EXR/HDR): input, sRGB/Rec.709/Filmic/Raw viewer process,
+exposure, gamma, RGB/A channels, AOV/layer, pixel inspector. [ and ] adjust
+exposure in half-stop increments, backslash resets exposure and gamma.
+Pixel inspector reads source samples (preview samples identified as such).
+Filmic is a simple luminance tone map, NOT ACES RRT/ODT. The AP0/AP1 conversion
+uses matrices to linear Rec.709; display mapping runs asynchronously on CPU
+and the existing Direct2D GPU renders the 8-bit display texture. This is not
+an HDR10/PQ monitor output or OCIO. Reviews export the active display process,
+not the original scene-linear float data. PNG/JPG/JPG 4K remain unchanged.
+RAW: Windows WIC codec first, otherwise largest valid embedded JPEG found in
+first 128 MiB. Not a full RAW processor; fallback dimensions are JPEG preview
+dimensions. No guarantee for each camera or RAW format. No LibRaw included.
+EXR Core optional pack: place the supplied OpenEXRCore 3.5.2 DLL and matching
+VC runtime DLLs next to the EXE. Loaded lazily for files not handled by the
+built-in reader. Bridge targets PIZ/PXR24/B44/B44A/DWAA/DWAB, flat tiled and
+multipart EXR; this Windows bridge is experimental and not runtime-tested.
+No new persistent app settings, no disk cache or automatic network access.
+
+Validation: 43 portable Go tests pass, including independent OpenCV-generated
+float/half EXR fixtures for NONE/RLE/ZIPS/ZIP and Radiance HDR. Windows x64
+cross-build passed; no Windows session was available for UI, codec DLL,
+performance, WIC RAW or review-export runtime tests.
+Build: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-H=windowsgui -s -w" -o PhotoLiteFast17.exe .
+Tests: go test ./...
+References: https://openexr.com/en/latest/OpenEXRFileLayout.html
+https://docs.acescentral.com/encodings/acescg
+https://github.com/AcademySoftwareFoundation/openexr/tree/v3.5.2/src/lib/OpenEXRCore
+
+
+VERSION 18.0 — FAST HDR / EXR COLOR CONTROLS
+The EXR/HDR viewer adds two dedicated bars without changing the normal LDR
+layout. Top: Viewer Process, exposure (-/+/preset), gamma, channels, reset and
+pixel inspector (also in right-click menu). Bottom: Input Color Space, AOV
+and metadata source. The bars disappear in fullscreen. Auto remains the
+default input; recognized ACES container flag, chromaticities and color-space
+string attributes are used. Conflicting tags are indicated. If none can be
+recognized, EXR assumes ACEScg and Radiance HDR assumes Linear sRGB; manual
+input selection overrides. The existing session-wide sRGB default view is
+retained; select ACES sRGB or ACES Rec.709 to apply the ACES view.
+
+ACES sRGB / ACES Rec.709 implement the ACES 1.0.3 RRT and 100-nit dim SDR
+ODT reference calculations in Go, using interpolated FP32 tone/surround LUTs
+for performance. Rec.709 uses the full-range BT.1886 display curve. This is
+not a general OCIO engine, not ACES 2.0, and has not been compared pixel
+by pixel against Nuke or validated as a reference implementation. License
+embedded in the EXE and accessible through Color / exposure > ACES license.
+Source: https://github.com/ampas/aces-dev/tree/v1.3/transforms/ctl
+
+Performance: built-in EXR independent scanline blocks decoded in parallel,
+ZIP buffers sized directly, unsampled preview blocks skipped; Radiance RGBE
+literal runs read in batches and exponent scales precomputed. Display mapping
+parallelized on CPU. Window-sized HDR preview (1920–2560 maximum edge,
+subject to original size) shown first; full data loaded on demand at zoom.
+No idle full-size HDR decode. Old HDR display buffers replaced after changes,
+scene-linear data reused while available. Direct2D rendering unchanged.
+
+Portable-core benchmark (Linux AMD EPYC 9V74, GOMAXPROCS=5, three iterations,
+synthetic 3840x2160 HALF RGB ZIP EXR and Radiance HDR, cached local files):
+                     v17       v18
+EXR decode           482 ms    111 ms
+Radiance HDR decode  209 ms    158 ms
+sRGB display map     175 ms     40 ms
+These are individual CPU stages, not measured Windows GUI opening times.
+ACES reference display mapping: 321 ms full 4K (v18, same synthetic test).
+47 core tests passed, including preview sample equivalence, metadata and ACES
+neutral/tone curve checks; race detector passed; Windows x64 cross-build passed.
+Windows runtime, exact Nuke color matching, WIC RAW and optional OpenEXRCore
+DLL decoding are still unverified. The optional DLL itself is unchanged.
+No new persistent files or internet access. Existing window JSON and reviews
+continue working as before.
+Build: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast18.exe .
+
+VERSION 19.0 — COMPACT COLOR OVERLAY
+Two compact rows above EXR/HDR: Open, Channels, AOV, pixel inspector,
+reset color, Review, fullscreen, Display; graduated draggable Exposure,
+Gamma and Saturation scales; zoom minus/plus, Fit, Fill, 1:1 and percentage.
+Click a slider's numeric label for preset values. Drag updates are coalesced
+at 55 ms intervals and processed by the existing asynchronous display mapper.
+Fill covers the viewport (cropping the edges); Fit and H retain their previous
+meaning; 1:1 toggles back to the prior view. Fill is exclusive to HDR layouts.
+Bottom: format, resolution, compression, file size, navigation, Input color
+space and Detected / Assumed / Manual / Conflict / Unknown metadata status.
+Click the status for the metadata source. No playback controls. Normal LDR
+layout, Review features, portability and EXR DLL integration unchanged.
+Saturation is a display adjustment (0 = monochrome, 1 = original, 2 = double)
+applied after the linear display transform and before output transfer encoding.
+The original float pixels are preserved. Existing ACES 1.x implementation is
+not a complete OCIO engine. Windows GUI/codec DLL runtime remains untested.
+Build: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast19.exe .
+
+VERSION 20.0 — CHANNEL SHORTCUTS / SEAMLESS HDR VIEW
+R/G/B/A solo a channel; press the same key again or C to return to RGB.
+These keys are active for HDR/EXR in normal viewing; Review drawing shortcuts and Ctrl+C remain unchanged.
+Double-click any exposure/gamma/saturation scale or label to reset that parameter only.
+Color control presets remain available from the context menu. Wider color dropdowns and more readable slider labels; unsupported metadata displays the fallback color space explicitly.
+HDR full-resolution GPU bitmaps are preferred when they fit the 192 MiB GPU bitmap budget and hardware texture limit. Large tiled bitmaps include one-pixel filter gutters and shared aliased clip boundaries. If full-resolution GPU drawing fails, use full-resolution CPU drawing instead of silently showing a scaled preview.
+RAW remains WIC or embedded JPEG preview; no LibRaw or full standalone demosaicing. Windows rendering and RAW codec behavior need real-machine validation.
+Build: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast20.exe .
+
+VERSION 21.0 — HDR TOOLBAR REFINEMENT
+Exposure, Gamma and Saturation labels are centered over equal-width scales.
+Scales are capped at 240 logical pixels with adaptive gaps of 20–44 pixels.
+Pixel inspector and Reset color buttons are labeled, with compact Pixel / Reset
+labels at narrower widths. Pixel inspector displays original linear sample values
+(or preview samples when full-resolution data is unavailable). Reset color restores
+all default color settings, not just exposure/gamma/saturation. No changes to
+image processing, caching, color transforms, Review or keyboard shortcuts.
+Build: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast21.exe .
+Pixel Inspector: separate 26-logical-pixel readout above the metadata footer,
+with X/Y (top-left origin), R red, G green, B blue, A white, and source/preview
+indicator. Float values are sampled before display adjustments and retain
+negative values and values greater than 1. Readout clears outside the image.

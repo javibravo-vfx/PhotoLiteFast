@@ -47,13 +47,22 @@ func overlaps(a, b rect) bool {
 	r := intersect(a, b)
 	return r.w() > 0 && r.h() > 0
 }
-func topBand() rect    { return R(0, 0, width, S(48)) }
-func bottomBand() rect { return R(0, height-S(44), width, S(44)) }
+func topBand() rect    { return R(0, 0, width, chromeTopHeight()) }
+func bottomBand() rect { return R(0, height-chromeBottomHeight(), width, chromeBottomHeight()) }
 
 func paintChrome(dc uintptr, dirty rect) {
 	if fullscreen || width <= 0 || height <= 0 {
 		buttons, topHits, bottomHits = nil, nil, nil
 		return
+	}
+	if reviewMode {
+		// Only the dock background is painted directly; never clear the buffered chrome.
+		top, bottom := chromeTopHeight(), height-chromeBottomHeight()
+		for _, r := range []rect{R(0, top, S(48), max(0, bottom-top)), R(width-S(184), top, S(184), max(0, bottom-top)), R(S(48), top, max(0, width-S(48)-S(184)), S(42))} {
+			if overlaps(r, dirty) {
+				fill(dc, intersect(r, dirty), bg)
+			}
+		}
 	}
 	if r := topBand(); overlaps(r, dirty) {
 		bufferedPaint(dc, r, func(mem uintptr) {
@@ -87,8 +96,8 @@ func invalidateChrome() {
 	}
 }
 func invalidateHoverTip() {
-	if !fullscreen && reviewMode && copyStatus == "" {
-		invalidateArea(hwnd, R(S(12), height-S(44), max(1, width/2-S(81)), S(44)))
+	if !fullscreen && copyStatus == "" {
+		invalidateArea(hwnd, bottomBand())
 	}
 }
 func setChromeHover(a string) {
@@ -102,9 +111,7 @@ func setChromeHover(a string) {
 			invalidateArea(hwnd, b.r)
 		}
 	}
-	if old == "rvreview" || a == "rvreview" {
-		invalidateHoverTip()
-	}
+	invalidateHoverTip()
 }
 func setPanelHover(h uintptr, a, tip string) {
 	if a == "" {

@@ -2,32 +2,58 @@ package main
 
 import (
 	"math"
+	"slices"
 	"strings"
 )
 
 type reviewPoint struct{ X, Y float64 }
 type mark struct {
-	Kind     string        `json:"kind"`
-	Points   []reviewPoint `json:"points"`
-	Color    uint32        `json:"color"`
-	Width    float64       `json:"width"`
-	Text     string        `json:"text,omitempty"`
-	FontSize float64       `json:"font_size,omitempty"`
-	Number   int           `json:"number,omitempty"`
-	StartTip string        `json:"start_tip,omitempty"`
-	EndTip   string        `json:"end_tip,omitempty"`
-	ink      []reviewPoint
-	inkWidth float64
+	Kind       string        `json:"kind"`
+	Points     []reviewPoint `json:"points"`
+	Color      uint32        `json:"color"`
+	Width      float64       `json:"width"`
+	Text       string        `json:"text,omitempty"`
+	FontSize   float64       `json:"font_size,omitempty"`
+	Font       string        `json:"font,omitempty"`
+	PinStyle   string        `json:"pin_style,omitempty"`
+	PinFill    uint32        `json:"pin_fill,omitempty"`
+	eraseGhost bool
+	Number     int    `json:"number,omitempty"`
+	StartTip   string `json:"start_tip,omitempty"`
+	EndTip     string `json:"end_tip,omitempty"`
+	ink        []reviewPoint
+	inkWidth   float64
 }
 type reviewDoc struct {
 	Version      int    `json:"version"`
 	Marks        []mark `json:"marks"`
 	undo, redo   [][]mark
 	dirty        bool
-	emptySidecar bool // valid legacy empty JSON, removable on explicit Save
+	savedMarks   []mark // persisted annotation content, independent of undo history
+	emptySidecar bool   // valid legacy empty JSON, removable on explicit Save
 }
 
 func snapshot(a []mark) []mark { return append([]mark(nil), a...) }
+
+// Compare only serialized fields; nil and empty marks are equivalent.
+func sameMarks(a, b []mark) bool {
+	return slices.EqualFunc(a, b, func(x, y mark) bool {
+		return x.Kind == y.Kind && x.Color == y.Color && x.Width == y.Width &&
+			x.Text == y.Text && x.FontSize == y.FontSize && x.Number == y.Number && fontFamily(x.Font) == fontFamily(y.Font) && pinStyleKey(x.PinStyle) == pinStyleKey(y.PinStyle) && x.PinFill == y.PinFill &&
+			x.StartTip == y.StartTip && x.EndTip == y.EndTip && slices.Equal(x.Points, y.Points)
+	})
+}
+func (d *reviewDoc) updateDirty() { d.dirty = !sameMarks(d.Marks, d.savedMarks) }
+func (d *reviewDoc) rememberSaved() {
+	d.savedMarks = snapshot(d.Marks)
+	for i := range d.savedMarks {
+		m := &d.savedMarks[i]
+		m.Points = slices.Clone(m.Points)
+		m.ink = nil
+		m.inkWidth = 0
+	}
+	d.dirty = false
+}
 func (d *reviewDoc) change(m []mark) {
 	for i := range m {
 		prepareInk(&m[i])
@@ -38,7 +64,7 @@ func (d *reviewDoc) change(m []mark) {
 	}
 	d.Marks = m
 	d.redo = nil
-	d.dirty = true
+	d.updateDirty()
 }
 func (d *reviewDoc) back() bool {
 	if len(d.undo) == 0 {
@@ -47,7 +73,7 @@ func (d *reviewDoc) back() bool {
 	d.redo = append(d.redo, snapshot(d.Marks))
 	d.Marks = d.undo[len(d.undo)-1]
 	d.undo = d.undo[:len(d.undo)-1]
-	d.dirty = true
+	d.updateDirty()
 	return true
 }
 func (d *reviewDoc) forward() bool {
@@ -57,7 +83,7 @@ func (d *reviewDoc) forward() bool {
 	d.undo = append(d.undo, snapshot(d.Marks))
 	d.Marks = d.redo[len(d.redo)-1]
 	d.redo = d.redo[:len(d.redo)-1]
-	d.dirty = true
+	d.updateDirty()
 	return true
 }
 func (d *reviewDoc) add(m mark)   { d.change(append(snapshot(d.Marks), m)) }
@@ -151,7 +177,7 @@ func validDoc(d *reviewDoc) bool {
 	finite := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && math.Abs(v) < 1e7 }
 	for _, m := range d.Marks {
 		count += len(m.Points)
-		if count > 300000 || len(m.Points) == 0 || !finite(m.Width) || m.Width <= 0 || m.Color > 0xffffff || !finite(m.FontSize) || m.FontSize < 0 || len(m.Text) > 8192 {
+		if count > 300000 || len(m.Points) == 0 || !finite(m.Width) || m.Width <= 0 || m.Color > 0xffffff || !finite(m.FontSize) || m.FontSize < 0 || len(m.Text) > 8192 || !validFont(m.Font) || !validPin(m.PinStyle) || m.PinFill > 0x1000000 {
 			return false
 		}
 		switch m.Kind {
@@ -242,7 +268,7 @@ func (d *reviewDoc) clear() {
 	}
 }
 
-var measureTextBounds func(string, float64) (float64, float64, bool)
+var measureTextBounds func(string, float64, string) (float64, float64, bool)
 
 func markBounds(m mark) (l, t, r, b float64) {
 	if len(m.Points) == 0 {
@@ -301,17 +327,17 @@ func markBounds(m mark) (l, t, r, b float64) {
 		}
 		tw, th := float64(longest)*m.FontSize*.8, float64(len(lines))*m.FontSize*1.35
 		if measureTextBounds != nil {
-			if x, y, ok := measureTextBounds(m.Text, m.FontSize); ok {
+			if x, y, ok := measureTextBounds(m.Text, m.FontSize, m.Font); ok {
 				tw, th = x, y
 			}
 		}
 		r = a.X + tw
 		b = a.Y + th
 		if m.Kind == "pin" {
-			l = a.X - m.FontSize*.75
-			t = a.Y - m.FontSize*.75
-			r = a.X + m.FontSize*.75
-			b = a.Y + m.FontSize*.75
+			l = a.X - pinRadius(m) - m.Width*.35
+			t = a.Y - pinRadius(m) - m.Width*.35
+			r = a.X + pinRadius(m) + m.Width*.35
+			b = a.Y + pinRadius(m) + m.Width*.35
 			if m.Text != "" {
 				r = math.Max(r, a.X+m.FontSize+tw)
 				b = math.Max(b, a.Y-m.FontSize*.6+th)
@@ -371,9 +397,18 @@ func inkOutline(points []reviewPoint, width float64) []reviewPoint {
 	q[0] = points[0]
 	for i := 1; i < len(points)-1; i++ {
 		a, b, c := points[i-1], points[i], points[i+1]
-		v := reviewPoint{(a.X + 2*b.X + c.X) / 4, (a.Y + 2*b.Y + c.Y) / 4}
-		last := q[len(q)-1]
-		v = reviewPoint{last.X + (v.X-last.X)*.72, last.Y + (v.Y-last.Y)*.72}
+		d1, d2 := math.Hypot(b.X-a.X, b.Y-a.Y), math.Hypot(c.X-b.X, c.Y-b.Y)
+		v := b
+		if d1+d2 > 1e-9 && d1 > 0 && d2 > 0 {
+			chord := reviewPoint{(a.X*d2 + c.X*d1) / (d1 + d2), (a.Y*d2 + c.Y*d1) / (d1 + d2)}
+			blend := .42 * math.Min(1, width*2/math.Max(d1, d2))
+			// Keep deliberate sharp corners, filter small hand tremors.
+			dot := ((b.X-a.X)*(c.X-b.X) + (b.Y-a.Y)*(c.Y-b.Y)) / (d1 * d2)
+			if dot < .2 {
+				blend *= .35
+			}
+			v = reviewPoint{b.X + (chord.X-b.X)*blend, b.Y + (chord.Y-b.Y)*blend}
+		}
 		if math.Hypot(v.X-q[len(q)-1].X, v.Y-q[len(q)-1].Y) > width*.025 {
 			q = append(q, v)
 		}
@@ -385,23 +420,23 @@ func inkOutline(points []reviewPoint, width float64) []reviewPoint {
 	// Sample a smooth centerline. Bound subdivision for large artwork.
 	segs := smoothSegments(q)
 	center := []reviewPoint{q[0]}
-	radii := []float64{width * .46}
+	radii := []float64{width * .43}
 	prev := q[0]
-	radius := width * .46
-	pressure := .45
+	radius := width * .43
+	pressure := .5
 	for i, b := range segs {
 		a := q[i]
 		dist := math.Hypot(b.End.X-a.X, b.End.Y-a.Y)
-		steps := int(math.Ceil(dist / math.Max(.1, width*.65)))
+		steps := int(math.Ceil(dist / math.Max(.1, width*.42)))
 		if steps < 1 {
 			steps = 1
 		}
-		if steps > 12 {
-			steps = 12
+		if steps > 24 {
+			steps = 24
 		}
 		speed := math.Min(1, dist/math.Max(width*3, 1e-6))
-		pressure += ((1 - speed) - pressure) * .28
-		target := width * (.5 + .65*(pressure-.5))
+		pressure += ((1 - speed) - pressure) * .20
+		target := width * (.48 + .42*(pressure-.5))
 		for j := 1; j <= steps; j++ {
 			t := float64(j) / float64(steps)
 			u := 1 - t
@@ -409,7 +444,7 @@ func inkOutline(points []reviewPoint, width float64) []reviewPoint {
 			if math.Hypot(v.X-prev.X, v.Y-prev.Y) < 1e-8 {
 				continue
 			}
-			radius = radius*.86 + target*.14
+			radius += (target - radius) * (1 - math.Exp(-math.Max(dist/float64(steps), .00001)/math.Max(width*1.8, .00001)))
 			center = append(center, v)
 			radii = append(radii, radius)
 			prev = v

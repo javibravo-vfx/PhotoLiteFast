@@ -3,7 +3,6 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -37,7 +36,7 @@ var (
 	panX, panY                      float64
 	dragging                        bool
 	dragButton                      uintptr
-	fitEnabled                      bool
+	fitEnabled, hdrFillEnabled      bool
 	actualEnabled                   bool
 	savedZoom, savedPanX, savedPanY float64
 	copyBusy                        bool
@@ -118,7 +117,7 @@ func com(obj uintptr, i int, args ...uintptr) uintptr {
 }
 func failed(v uintptr) bool { return int32(v) < 0 }
 
-var ext = map[string]bool{".jpg": true, ".jpeg": true, ".jpe": true, ".jfif": true, ".png": true, ".bmp": true, ".dib": true, ".gif": true, ".tif": true, ".tiff": true, ".ico": true, ".webp": true, ".heic": true, ".heif": true, ".avif": true, ".wdp": true, ".jxr": true, ".dng": true, ".cr2": true, ".cr3": true, ".nef": true, ".arw": true, ".raf": true, ".orf": true, ".rw2": true}
+var ext = map[string]bool{".exr": true, ".hdr": true, ".hdri": true, ".rgbe": true, ".pic": true, ".nrw": true, ".srf": true, ".sr2": true, ".pef": true, ".srw": true, ".rwl": true, ".3fr": true, ".iiq": true, ".erf": true, ".mrw": true, ".kdc": true, ".mos": true, ".x3f": true, ".jpg": true, ".jpeg": true, ".jpe": true, ".jfif": true, ".png": true, ".bmp": true, ".dib": true, ".gif": true, ".tif": true, ".tiff": true, ".ico": true, ".webp": true, ".heic": true, ".heif": true, ".avif": true, ".wdp": true, ".jxr": true, ".dng": true, ".cr2": true, ".cr3": true, ".nef": true, ".arw": true, ".raf": true, ".orf": true, ".rw2": true}
 
 func natural(a, b string) bool {
 	a, b = strings.ToLower(a), strings.ToLower(b)
@@ -164,7 +163,7 @@ var bar = rgb(32, 32, 32)
 var lineColor = rgb(58, 58, 58)
 var fg = rgb(242, 242, 242)
 var muted = rgb(164, 164, 164)
-var accent = rgb(108, 190, 255)
+var accent = rgb(36, 199, 230)
 
 func fill(dc uintptr, r rect, c uintptr) {
 	if r.w() <= 0 || r.h() <= 0 {
@@ -333,22 +332,24 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 }
 func button(dc uintptr, r rect, act, ico, label, tip string, en bool) {
 	buttons = append(buttons, hit{r, act, tip, en})
-	active := en && (reviewActive(act) || (act == "fit" && fitEnabled && !actualEnabled) || (act == "actual" && actualEnabled))
+	active := en && (reviewActive(act) || (act == "fit" && fitEnabled && !actualEnabled && !hdrFillEnabled) || (act == "fill" && hdrFillEnabled && !actualEnabled) || (act == "actual" && actualEnabled))
 	if active {
-		fill(dc, r, rgb(47, 67, 83))
+		roundFill(dc, r, rgb(31, 57, 65), 5)
+		stroke(dc, r, accent)
 	} else if en && hover == act {
-		fill(dc, r, rgb(58, 58, 58))
+		roundFill(dc, r, rgb(43, 43, 46), 5)
 	}
 	c := fg
 	if active {
 		c = accent
-		fill(dc, R(int(r.L)+S(6), int(r.B)-S(3), r.w()-S(12), S(2)), accent)
 	}
 	if !en {
 		c = rgb(100, 100, 100)
 	}
 	x := int(r.L) + r.w()/2
-	if label != "" {
+	if label != "" && ico == "" {
+		text(dc, r, label, c, font, 1)
+	} else if label != "" {
 		x = int(r.L) + S(18)
 		text(dc, R(int(r.L)+S(34), int(r.T), r.w()-S(36), r.h()), label, c, font, 0)
 	}
@@ -382,7 +383,7 @@ func fonts() {
 	makeF := func(h, w int) uintptr {
 		return call(gdi, "CreateFontW", n(-S(h)), 0, 0, 0, n(w), 0, 0, 0, 1, 0, 0, 5, 0, u("Segoe UI"))
 	}
-	font = makeF(14, 400)
+	font = makeF(12, 400)
 	smallFont = makeF(12, 400)
 	titleFont = makeF(20, 600)
 }
@@ -419,11 +420,16 @@ type windowPlacement struct {
 type pixels struct {
 	w, h, origW, origH int
 	data               []byte
+	source             []byte
 	fileSize           int64
+	info               os.FileInfo
+	linear             *linearImage
+	rawPreview         bool
 }
 type request struct {
 	path string
 	full bool
+	look colorLook
 }
 type result struct {
 	req          request
@@ -436,6 +442,7 @@ type result struct {
 	review       bool
 	reviewStatus string
 	notes        *notesResult
+	deletion     *deleteResult
 }
 
 var results = make(chan result, 16)
@@ -465,6 +472,16 @@ func decode(q request, limit int) *pixels {
 }
 
 func decodeSized(q request, limit, maxW, maxH int) *pixels {
+	if isHDR(q.path) {
+		return decodeColor(q, limit, maxW, maxH)
+	}
+	p := decodeWIC(q, limit, maxW, maxH)
+	if p == nil && isRaw(q.path) {
+		p = rawPixels(q, limit, maxW, maxH)
+	}
+	return sdrPixels(q, p)
+}
+func decodeWIC(q request, limit, maxW, maxH int) *pixels {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	hr := call(ole, "CoInitializeEx", 0, 0)
@@ -556,20 +573,43 @@ func decodeSized(q request, limit, maxW, maxH int) *pixels {
 	}
 	runtime.KeepAlive(data)
 	var fileSize int64 = -1
-	if st, err := os.Stat(q.path); err == nil {
+	st, err := os.Lstat(q.path)
+	if err == nil {
 		fileSize = st.Size()
 	}
-	return &pixels{w, h, int(ow), int(oh), data, fileSize}
+	return &pixels{w: w, h: h, origW: int(ow), origH: int(oh), data: data, fileSize: fileSize, info: st}
 }
 func launch(q request) {
-	if q.path == "" || jobs[q] || cache[q] != nil || bad[q] || len(jobs) >= 2 {
+	if q.path == "" || pendingDeletes[docKey(q.path)] || jobs[q] || cache[q] != nil || bad[q] || len(jobs) >= 2 {
 		return
+	}
+	linear := cachedLinear(q)
+	var sdr *pixels
+	if !isHDR(q.path) {
+		sdr = cachedSDR(q)
+	}
+	if isHDR(q.path) && linear == nil {
+		for k := range jobs {
+			if k.path == q.path && k.full == q.full && k.look.Layer == q.look.Layer {
+				return
+			}
+		}
 	}
 	jobs[q] = true
 	h := hwnd
 	lim := previewLimit
+	if isHDR(q.path) {
+		lim = min(lim, max(1920, min(2560, max(cw, ch))))
+	}
 	go func() {
-		p := decode(q, lim)
+		var p *pixels
+		if linear != nil {
+			p = linearPixels(q, linear)
+		} else if sdr != nil {
+			p = sdrPixels(q, sdr)
+		} else {
+			p = decode(q, lim)
+		}
 		results <- result{req: q, p: p}
 		call(user, "PostMessageW", h, doneMsg, 0, 0)
 	}()
@@ -586,13 +626,13 @@ func remove(q request) { dropTexture(q); delete(cache, q); delete(touched, q) }
 func trimCache() {
 	var total int64
 	for _, p := range cache {
-		total += int64(len(p.data))
+		total += pBytes(p)
 	}
 	for total > ramBudget || len(cache) > 15 {
 		var oldest request
 		age := ^uint64(0)
 		for q := range cache {
-			if q.path == current || q.path == displayed {
+			if (q.path == current || q.path == displayed) && q == req(q.path, q.full) {
 				continue
 			}
 			if touched[q] < age {
@@ -603,19 +643,22 @@ func trimCache() {
 		if oldest.path == "" {
 			break
 		}
-		total -= int64(len(cache[oldest].data))
+		total -= pBytes(cache[oldest])
 		remove(oldest)
 	}
 }
 func currentPixels() *pixels {
-	if p := cache[request{current, false}]; p != nil {
+	if p := cache[req(current, false)]; p != nil {
 		return p
 	}
-	return cache[request{current, true}]
+	return cache[req(current, true)]
 }
 func fit(p *pixels) float64 {
 	if p == nil {
 		return 1
+	}
+	if hdrFillEnabled {
+		return fillScale(cw, ch, p.origW, p.origH)
 	}
 	return fitScale(cw, ch, p.origW, p.origH, fitEnabled)
 }
@@ -632,30 +675,34 @@ func schedule() {
 	if shutting || current == "" {
 		return
 	}
-	q := request{current, false}
+	q := req(current, false)
 	launch(q)
 	p := currentPixels()
 	if p != nil && wantFull(p) {
-		launch(request{current, true})
+		launch(req(current, true))
 	}
 	if p == nil {
 		return
 	}
 	for _, d := range []int{direction, -direction, 2 * direction, 3 * direction} {
 		j := index + d
-		if j >= 0 && j < len(files) && len(jobs) == 0 {
-			launch(request{files[j], false})
+		if j >= 0 && j < len(files) && len(jobs) == 0 && canPrefetch(files[j], p) {
+			launch(req(files[j], false))
 		}
 	}
 	// Keep one worker free for an immediate foreground request.
-	if idleFull && len(jobs) == 0 && p.w != p.origW && int64(p.origW)*int64(p.origH) <= 32000000 {
-		launch(request{current, true})
+	if idleFull && !isHDR(current) && len(jobs) == 0 && p.w != p.origW && int64(p.origW)*int64(p.origH) <= 32000000 {
+		launch(req(current, true))
 	}
 }
 func handleResults() {
 	for {
 		select {
 		case r := <-results:
+			if r.deletion != nil {
+				receiveDeletion(r.deletion)
+				continue
+			}
 			if r.notes != nil {
 				receiveNotes(*r.notes)
 				continue
@@ -679,7 +726,9 @@ func handleResults() {
 			}
 			if r.folder {
 				if r.epoch == epoch {
-					files = r.paths
+					folderScanPending = false
+					files = filterDeletedPaths(r.paths, scanExcluded, pendingDeletes)
+					scanExcluded = map[string]bool{}
 					index = -1
 					for i, p := range files {
 						if strings.EqualFold(p, current) {
@@ -690,19 +739,38 @@ func handleResults() {
 					if index < 0 && current != "" {
 						files = append(files, current)
 						index = len(files) - 1
+					} else if current == "" && len(files) > 0 && scanAnchor != "" {
+						i := sort.Search(len(files), func(i int) bool { return !natural(filepath.Base(files[i]), filepath.Base(scanAnchor)) })
+						if i >= len(files) {
+							i = len(files) - 1
+						}
+						showPath(files[i])
 					}
+					scanAnchor = ""
 				}
 				continue
 			}
 			delete(jobs, r.req)
+			startNextDelete()
+			if discardedJobs[r.req] {
+				delete(discardedJobs, r.req)
+				continue
+			}
 			if r.p == nil {
 				bad[r.req] = true
 			} else {
 				cache[r.req] = r.p
 				touch(r.req)
 			}
-			if r.req.path == current && r.p != nil {
+			if r.req.path == current && r.req == req(current, r.req.full) && r.p != nil {
 				displayed = current
+				if isHDR(current) {
+					for k := range cache {
+						if k.path == current && k.full == r.req.full && k != r.req && k.look.Layer == r.req.look.Layer {
+							remove(k)
+						}
+					}
+				}
 			}
 		default:
 			trimCache()
@@ -731,11 +799,18 @@ func openPath(path string) {
 		}
 		path = filepath.Join(path, names[0])
 	}
-	if current != "" && strings.EqualFold(current, path) {
+	if pendingDeletes[docKey(path)] || current != "" && strings.EqualFold(current, path) {
 		return
 	}
-	if current == "" || !strings.EqualFold(filepath.Dir(current), filepath.Dir(path)) {
+	if current == "" || !strings.EqualFold(folderDir, filepath.Dir(path)) {
 		epoch++
+		folderScanPending = true
+		folderDir = filepath.Dir(path)
+		scanAnchor = ""
+		scanExcluded = map[string]bool{}
+		for k := range pendingDeletes {
+			scanExcluded[k] = true
+		}
 		e := epoch
 		h := hwnd
 		files = []string{path}
@@ -754,11 +829,22 @@ func openPath(path string) {
 			call(user, "PostMessageW", h, doneMsg, 0, 0)
 		}()
 	}
+	showPath(path)
+}
+
+func showPath(path string) {
+	if pendingDeletes[docKey(path)] {
+		return
+	}
 	finishInline(true)
 	cancelMark()
 	selectedIndex = -1
 	selectedGroup = nil
+	wasHDR := isHDR(current)
+	wasEmpty := current == ""
+	endHDRDrag()
 	current = path
+	inspectSample = pixelReadout{}
 	index = -1
 	for i, f := range files {
 		if strings.EqualFold(f, path) {
@@ -784,12 +870,15 @@ func openPath(path string) {
 	actualEnabled = false
 	panX = 0
 	panY = 0
-	delete(bad, request{current, false})
+	delete(bad, req(current, false))
 	if currentPixels() != nil {
 		displayed = current
-		touch(request{current, false})
+		touch(req(current, false))
 	}
 	call(user, "SetWindowTextW", hwnd, u(filepath.Base(current)+" — Photo Lite Fast"))
+	if wasEmpty || wasHDR != isHDR(current) {
+		resizeCanvas()
+	}
 	schedule()
 	redraw()
 }
@@ -797,7 +886,7 @@ func step(d int) {
 	j := index + d
 	if j >= 0 && j < len(files) {
 		direction = d
-		openPath(files[j])
+		showPath(files[j])
 	}
 }
 func redraw() {
@@ -880,7 +969,7 @@ func upload(q request, p *pixels) uintptr {
 		return 0
 	}
 	size := int64(len(p.data))
-	if size > gpuBudget || (q.full && size > 32<<20) {
+	if size > gpuBudget || (q.full && !isHDR(q.path) && size > 32<<20) {
 		return 0
 	}
 	var total int64
@@ -906,7 +995,7 @@ func upload(q request, p *pixels) uintptr {
 		dropTexture(oldest)
 	}
 	// Avoid a giant texture; large originals are rendered by clipped tiles.
-	if size > gpuBudget {
+	if total+size > gpuBudget {
 		return 0
 	}
 	props := bitmapProps{87, 1, 96, 96}
@@ -959,56 +1048,58 @@ func drawTiles(q request, p *pixels, d rectF) bool {
 		return false
 	}
 	const ts = 1024
-	x0 := max(0, int(math.Floor(-float64(d.L)/sx))/ts*ts)
-	y0 := max(0, int(math.Floor(-float64(d.T)/sy))/ts*ts)
+	x0 := max(0, int(math.Floor(-float64(d.L)/sx/ts))*ts)
+	y0 := max(0, int(math.Floor(-float64(d.T)/sy/ts))*ts)
 	x1 := min(p.w, int(math.Ceil((float64(cw)-float64(d.L))/sx)))
 	y1 := min(p.h, int(math.Ceil((float64(ch)-float64(d.T))/sy)))
-	if (x1-x0+ts-1)/ts*(y1-y0+ts-1)/ts > 40 {
+	if x1 <= x0 || y1 <= y0 {
+		return true
+	}
+	if (x1-x0+ts-1)/ts*((y1-y0+ts-1)/ts) > 40 {
 		return false
 	}
 	for k, t := range tileTextures {
-		if k.x < x0 || k.y < y0 || k.x >= x1 || k.y >= y1 {
+		if k.q != q || k.x < x0 || k.y < y0 || k.x >= x1 || k.y >= y1 {
 			com(t, 2)
 			delete(tileTextures, k)
 		}
 	}
+	atX := func(x int) float32 { return float32(float64(d.L) + float64(x)*sx) }
+	atY := func(y int) float32 { return float32(float64(d.T) + float64(y)*sy) }
 	for y := y0; y < y1; y += ts {
 		for x := x0; x < x1; x += ts {
 			k := tileKey{q, x, y}
 			t := tileTextures[k]
 			w, h := min(ts, p.w-x), min(ts, p.h-y)
+			region := paddedTile(x, y, w, h, p.w, p.h)
 			if t == 0 {
 				props := bitmapProps{87, 1, 96, 96}
-				offset := (y*p.w + x) * 4 // copy contiguous rows, so D2D never reads beyond source buffer
-				var tile []byte
-				pitch := p.w * 4
-				if offset+pitch*h <= len(p.data) {
-					tile = p.data[offset : offset+pitch*h]
-				} else {
-					pitch = w * 4
-					tile = make([]byte, pitch*h)
-					for j := 0; j < h; j++ {
-						copy(tile[j*pitch:(j+1)*pitch], p.data[offset+j*p.w*4:offset+j*p.w*4+pitch])
-					}
-				}
-				if failed(com(target, 4, sizeArg(w, h), uintptr(unsafe.Pointer(&tile[0])), uintptr(pitch), ptr(&props), ptr(&t))) || t == 0 {
+				tile := tilePixels(p.data, p.w, region)
+				if failed(com(target, 4, sizeArg(region.w, region.h), uintptr(unsafe.Pointer(&tile[0])), uintptr(region.w*4), ptr(&props), ptr(&t))) || t == 0 {
 					return false
 				}
 				runtime.KeepAlive(tile)
 				tileTextures[k] = t
 			}
-			r := rectF{d.L + float32(float64(x)*sx), d.T + float32(float64(y)*sy), d.L + float32(float64(x+w)*sx), d.T + float32(float64(y+h)*sy)}
+			// Shared rounded clip boundaries avoid blending into the background at seams.
+			// The bitmap itself extends across that boundary for correct linear sampling.
+			clip := rectF{float32(math.Round(float64(atX(x)))), float32(math.Round(float64(atY(y)))), float32(math.Round(float64(atX(x + w)))), float32(math.Round(float64(atY(y + h))))}
+			r := rectF{atX(region.x), atY(region.y), atX(region.x + region.w), atY(region.y + region.h)}
+			com(target, 45, ptr(&clip), 1) // D2D1_ANTIALIAS_MODE_ALIASED
 			drawBitmap(t, &r)
+			com(target, 46)
 		}
 	}
 	return true
 }
 func visible() (request, *pixels) {
-	q := request{current, false}
+	q := req(current, false)
 	p := cache[q]
 	if p == nil && !bad[q] && displayed != "" {
-		q = request{displayed, false}
-		p = cache[q]
+		q, p = oldPreview(current)
+		if p == nil {
+			q, p = oldPreview(displayed)
+		}
 	}
 	if p == nil {
 		return q, nil
@@ -1021,25 +1112,30 @@ func renderGPU() bool {
 	}
 	q, p := visible()
 	drew := false
+	fullFailed := false
 	com(target, 48)
 	color := [4]float32{.075, .075, .075, 1}
 	com(target, 47, ptr(&color[0]))
 	if p != nil {
 		d := imageRect(p)
-		if q.path == current && wantFull(p) {
-			fq := request{current, true}
+		if q == req(current, false) && wantFull(p) {
+			fq := req(current, true)
 			if full := cache[fq]; full != nil {
 				if t := upload(fq, full); t != 0 {
+					if len(tileTextures) > 0 {
+						clearTiles()
+					}
 					drawBitmap(t, &d)
 					drew = true
 				} else {
 					drew = drawTiles(fq, full, d)
+					fullFailed = !drew
 				}
 			}
 		} else if len(tileTextures) > 0 {
 			clearTiles()
 		}
-		if !drew {
+		if !drew && !fullFailed {
 			com(target, 47, ptr(&color[0]))
 			if t := upload(q, p); t != 0 {
 				drawBitmap(t, &d)
@@ -1077,17 +1173,20 @@ func renderCPU(dc uintptr) {
 		if current != "" {
 			msg = "Loading image…"
 			sub = ""
-			if bad[request{current, false}] {
+			if bad[req(current, false)] {
 				msg = "Could not open image"
 				sub = "A Windows codec may be missing"
+				if isHDR(current) {
+					sub = "Unsupported HDR/EXR encoding or memory limit"
+				}
 			}
 		}
 		text(dc, R(0, ch/2-S(42), cw, S(36)), msg, fg, titleFont, 1)
 		text(dc, R(0, ch/2, cw, S(30)), sub, muted, font, 1)
 		return
 	}
-	if q.path == current && wantFull(p) {
-		if f := cache[request{current, true}]; f != nil {
+	if q == req(current, false) && wantFull(p) {
+		if f := cache[req(current, true)]; f != nil {
 			p = f
 		}
 	}
@@ -1109,101 +1208,26 @@ func resizeCanvas() {
 	if canvas == 0 {
 		return
 	}
-	top, bottom := S(48), S(44)
+	top, bottom := chromeTopHeight(), chromeBottomHeight()
 	if fullscreen {
 		top, bottom = 0, 0
 	}
-	cw = max(1, width)
+	vp := reviewViewport(width*96/max(96, dpi), max(1, (height-top-bottom)*96/max(96, dpi)), reviewMode && !fullscreen)
+	cw = max(1, width-S(vp.x)-S(184))
+	if !reviewMode || fullscreen {
+		cw = max(1, width)
+	}
+	if reviewMode && !fullscreen {
+		top += S(42)
+	}
 	ch = max(1, height-top-bottom)
-	call(user, "MoveWindow", canvas, 0, n(top), n(cw), n(ch), 1)
+	call(user, "MoveWindow", canvas, n(S(vp.x)), n(top), n(cw), n(ch), 1)
 	clampPan()
 	schedule()
 	redraw()
 }
-func chromeTop(dc uintptr) {
-	top := S(48)
-	fill(dc, R(0, 0, width, top), bar)
-	fill(dc, R(0, top-1, width, 1), lineColor)
-	button(dc, R(S(8), S(5), S(83), S(38)), "open", "open", "Open", "Ctrl+O", true)
-	button(dc, R(width-S(153), S(5), S(102), S(38)), "rvreview", "rvpen", "Review", "Review (M)", current != "")
-	button(dc, R(width-S(49), S(5), S(40), S(38)), "full", "full", "", "F11", current != "")
-	name := filepath.Base(current)
-	if current == "" {
-		name = "Photo Lite Fast"
-	}
-	p := currentPixels()
-	nameHeight := top
-	if p != nil && wantFull(p) && cache[request{current, true}] == nil && copyStatus == "" {
-		nameHeight = S(29)
-	}
-	text(dc, R(S(100), 0, max(1, width-S(260)), nameHeight), name, fg, font, 1)
-	if p != nil {
-		if wantFull(p) && cache[request{current, true}] == nil && copyStatus == "" {
-			status := "Loading full resolution…"
-			if bad[request{current, true}] {
-				status = "Preview only — full resolution unavailable"
-			}
-			text(dc, R(S(100), S(30), max(1, width-S(260)), S(17)), status, muted, smallFont, 1)
-		}
-	}
-}
-func chromeBottom(dc uintptr) {
-	bottom := S(44)
-	y := 0
-	fill(dc, R(0, y, width, bottom), bar)
-	fill(dc, R(0, y, width, 1), lineColor)
-	p := currentPixels()
-	meta, count := "", ""
-	if current != "" {
-		count = fmt.Sprintf("%d / %d", index+1, len(files))
-		typ := strings.ToUpper(strings.TrimPrefix(filepath.Ext(current), "."))
-		if typ == "" {
-			typ = "Image"
-		}
-		if p != nil {
-			meta = fmt.Sprintf("%s | %d × %d", typ, p.origW, p.origH)
-			if p.fileSize >= 0 {
-				meta += " | " + formatSize(p.fileSize)
-			}
-			if !reviewMode && annotationsVisible() {
-				meta += " | Review"
-			}
-		} else if bad[request{current, false}] {
-			meta = "Could not open image"
-		} else {
-			meta = "Loading…"
-		}
-	}
-	if copyStatus != "" {
-		meta = copyStatus
-	} else if reviewMode && panelTip != "" {
-		meta = panelTip
-	} else if reviewMode && hover == "rvreview" {
-		meta = "Review (M)"
-	}
-	x := width / 2
-	// Keep metadata, navigation and controls separated even at minimum width.
-	text(dc, R(S(12), y, max(1, x-S(81)), bottom), meta, muted, smallFont, 0)
-	button(dc, R(x-S(69), y+S(4), S(36), S(36)), "prev", "prev", "", "Previous (Left)", index > 0)
-	text(dc, R(x-S(32), y, S(64), bottom), count, muted, smallFont, 1)
-	button(dc, R(x+S(33), y+S(4), S(36), S(36)), "next", "next", "", "Next (Right)", index >= 0 && index < len(files)-1)
-	rx := width - S(8)
-	for _, v := range []struct{ a, i, tip string }{{"actual", "actual", "Actual size (Ctrl+1)"}, {"fit", "fit", "Fit to window (F)"}, {"plus", "plus", "Zoom in (+)"}, {"minus", "minus", "Zoom out (-)"}} {
-		bw, label := 38, ""
-		if v.a == "fit" {
-			bw, label = 64, "Fit"
-		}
-		rx -= S(bw)
-		button(dc, R(rx, y+S(4), S(bw-2), S(36)), v.a, v.i, label, v.tip, p != nil)
-	}
-	if p != nil {
-		rx -= S(60)
-		r := R(rx, y+S(4), S(58), S(36))
-		text(dc, r, fmt.Sprintf("%d%%", int(scale(p)*100+.5)), fg, smallFont, 1)
-		// Preserve the old zoom percentage click as a shortcut to 1:1.
-		buttons = append(buttons, hit{r, "actual", "Actual size (Ctrl+1)", true})
-	}
-}
+func chromeTop(dc uintptr)    { drawHDRTop(dc) }
+func chromeBottom(dc uintptr) { drawHDRBottom(dc) }
 func zoomAt(v float64, pt point) {
 	p := currentPixels()
 	if p == nil {
@@ -1248,7 +1272,12 @@ func resetZoom() {
 	redraw()
 }
 func toggleFit() {
-	fitEnabled = !fitEnabled
+	if hdrFillEnabled {
+		hdrFillEnabled = false
+		fitEnabled = true
+	} else {
+		fitEnabled = !fitEnabled
+	}
 	resetZoom()
 }
 func toggleActual() {
@@ -1316,17 +1345,26 @@ func copyImage() {
 		return
 	}
 	path, h := current, hwnd
-	p := cache[request{path, true}]
+	fullReq := req(path, true)
+	if !isHDR(path) {
+		fullReq.look.Channel = ""
+	}
+	p := cache[fullReq]
 	if p == nil {
-		if v := cache[request{path, false}]; v != nil && v.w == v.origW && v.h == v.origH {
+		if v := cache[req(path, false)]; v != nil && v.w == v.origW && v.h == v.origH {
 			p = v
+			if !isHDR(path) && v.source != nil {
+				copyP := *v
+				copyP.data = v.source
+				p = &copyP
+			}
 		}
 	}
 	copyBusy = true
 	setCopyStatus("Copying image…", false)
 	go func() {
 		if p == nil {
-			p = decode(request{path, true}, 0)
+			p = decode(fullReq, 0)
 		}
 		mem := clipboardDIB(p)
 		results <- result{copy: true, clipboard: mem}
@@ -1350,6 +1388,9 @@ func contextMenu(l uintptr) {
 		flags = 1
 	}
 	call(user, "AppendMenuW", menu, flags, 1, u("Copy image\tCtrl+C"))
+	if !reviewMode {
+		call(user, "AppendMenuW", menu, flags, 13, u("Move to Recycle Bin\tDel"))
+	}
 	if d := activeDoc(); d != nil && len(d.Marks) > 0 {
 		fl := uintptr(0)
 		if reviewBusy || copyBusy {
@@ -1393,6 +1434,9 @@ func contextMenu(l uintptr) {
 			call(user, "AppendMenuW", menu, 0, 10, u("Delete selected\tDel"))
 		}
 	}
+	if isHDR(current) {
+		call(user, "AppendMenuW", menu, 0, 14, u("Color / exposure..."))
+	}
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	flags = 0
 	if fitEnabled {
@@ -1407,6 +1451,8 @@ func contextMenu(l uintptr) {
 		flags |= 1
 	}
 	call(user, "AppendMenuW", menu, flags, 3, u("Actual size (1:1)\tCtrl+1"))
+	call(user, "AppendMenuW", menu, 0x800, 0, 0)
+	call(user, "AppendMenuW", menu, 0, 15, u("About Photo Lite Fast..."))
 	switch call(user, "TrackPopupMenu", menu, 0x100|0x80|2, n(int(p.X)), n(int(p.Y)), 0, hwnd, 0) {
 	case 1:
 		copyImage()
@@ -1432,12 +1478,18 @@ func contextMenu(l uintptr) {
 		toggleAutoNotes()
 	case 12:
 		toggleNotesVisibility()
+	case 13:
+		deleteImage()
+	case 14:
+		colorMenu()
+	case 15:
+		showAbout()
 	}
 }
 func openDialog() {
 	buf := make([]uint16, 32768)
 	filter := []uint16{}
-	for _, c := range "Images\x00*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.avif;*.ico;*.dng;*.cr2;*.nef;*.arw;*.raf\x00All files\x00*.*\x00\x00" {
+	for _, c := range "Images\x00*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.avif;*.ico;*.exr;*.hdr;*.hdri;*.rgbe;*.pic;*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.raf;*.orf;*.rw2;*.pef;*.srw;*.rwl;*.3fr;*.iiq;*.erf;*.mrw;*.kdc;*.mos;*.x3f\x00All files\x00*.*\x00\x00" {
 		filter = append(filter, uint16(c))
 	}
 	f := openFileName{Owner: hwnd, Filter: ptr(&filter[0]), FilterIndex: 1, File: ptr(&buf[0]), MaxFile: uint32(len(buf)), Flags: 0x80000 | 0x800 | 4 | 8 | 0x1000 | ofnDontAddToRecent}
@@ -1482,10 +1534,15 @@ func toggleFull() {
 	schedule()
 }
 func action(a string) {
+	if hdrAction(a) {
+		return
+	}
 	if reviewAction(a) {
 		return
 	}
 	switch a {
+	case "color":
+		colorMenu()
 	case "open":
 		openDialog()
 	case "prev":
@@ -1498,6 +1555,9 @@ func action(a string) {
 		zoomAt(relativeZoom(currentPixels())/1.25, center())
 	case "fit":
 		toggleFit()
+	case "fill":
+		hdrFillEnabled = !hdrFillEnabled
+		resetZoom()
 	case "actual":
 		toggleActual()
 	case "copy":
@@ -1507,6 +1567,20 @@ func action(a string) {
 	}
 }
 func key(v, l uintptr) {
+	if v == 0x2e && !reviewMode {
+		if l&(1<<30) == 0 && call(user, "GetKeyState", 0x11)&0x8000 == 0 && call(user, "GetKeyState", 0x10)&0x8000 == 0 {
+			deleteImage()
+		}
+		return
+	}
+	if current != "" && !reviewMode && l&(1<<30) != 0 && call(user, "GetKeyState", 0x11)&0x8000 == 0 {
+		if _, ok := channelShortcut(look, v); ok {
+			return
+		}
+	}
+	if colorKey(v) {
+		return
+	}
 	if reviewKey(v, l) {
 		return
 	}
@@ -1520,11 +1594,11 @@ func key(v, l uintptr) {
 		step(1)
 	case 0x24:
 		if len(files) > 0 {
-			openPath(files[0])
+			showPath(files[0])
 		}
 	case 0x23:
 		if len(files) > 0 {
-			openPath(files[len(files)-1])
+			showPath(files[len(files)-1])
 		}
 	case 0x7a:
 		toggleFull()
@@ -1545,6 +1619,7 @@ func key(v, l uintptr) {
 	case 0x46:
 		action("fit")
 	case 0x48:
+		hdrFillEnabled = false
 		fitEnabled = false
 		resetZoom()
 	case 0x43:
@@ -1570,6 +1645,24 @@ func drop(w uintptr) {
 }
 func canvasProc(h, m, w, l uintptr) uintptr {
 	switch m {
+	case 0x20:
+		if reviewMode && l&0xffff == 1 {
+			if reviewTool == "eraser" {
+				call(user, "SetCursor", reviewEraserCursor())
+				return 1
+			}
+			id := uintptr(32512)
+			switch reviewTool {
+			case "text":
+				id = 32513
+			case "hand":
+				id = 32649
+			case "pen", "eraser", "pin", "line", "arrow", "box", "ellipse":
+				id = 32515
+			}
+			call(user, "SetCursor", call(user, "LoadCursorW", 0, id))
+			return 1
+		}
 	case 0x14:
 		return 1
 	case 0x0f:
@@ -1631,6 +1724,12 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		call(user, "ReleaseCapture")
 		return 0
 	case 0x203:
+		if reviewMode && reviewTool == "eraser" {
+			if !erasing {
+				beginMark(xy(l))
+			}
+			return 0
+		}
 		if inlineEdit != 0 && inlineWord(xy(l)) {
 			return 0
 		}
@@ -1642,7 +1741,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 			if reviewTool == "pan" {
 				if a, ok := screenToMark(xy(l), false); ok {
 					s := scale(currentPixels())
-					startInline(mark{Kind: "text", Points: []reviewPoint{a}, Color: reviewColor, Width: float64(S(reviewWidth)) / s, FontSize: float64(S(reviewFontSize)) / s}, -1)
+					startInline(mark{Kind: "text", Points: []reviewPoint{a}, Color: reviewColor, Width: float64(S(reviewWidth)) / s, FontSize: float64(S(reviewFontSize)) / s, Font: reviewFontStyle}, -1)
 				}
 			}
 			return 0
@@ -1668,6 +1767,12 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		dragButton = 0
 		return 0
 	case 0x200:
+		if inspectColor && current != "" {
+			trackMouseLeave(h)
+		}
+		if !dragging && draft == nil && !erasing {
+			inspectAt(xy(l))
+		}
 		if inlineSelecting {
 			inlineDrag(xy(l))
 			return 0
@@ -1692,6 +1797,10 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 			clampPan()
 			call(user, "InvalidateRect", h, 0, 0)
 		}
+		return 0
+	case 0x2a3:
+		delete(mouseTracking, h)
+		clearInspector()
 		return 0
 	case 0x7b:
 		contextMenu(l)
@@ -1767,6 +1876,8 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			call(user, "KillTimer", h, 2)
 			copyStatus = ""
 			redraw()
+		} else if w == hdrDragTimer {
+			flushHDRDrag()
 		} else if w == windowStateTimer {
 			flushWindowState(h)
 		}
@@ -1778,14 +1889,37 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		key(w, l)
 		return 0
 	case 0x201:
+		if inlineEdit == 0 {
+			call(user, "SetFocus", h)
+		}
 		for _, b := range buttons {
 			if b.enabled && b.r.inside(xy(l)) {
-				action(b.action)
+				if !startHDRDrag(b.action, xy(l)) {
+					action(b.action)
+				}
 				break
 			}
 		}
 		return 0
+	case 0x203:
+		if resetHDRAt(xy(l)) {
+			return 0
+		}
+		return 0
+	case 0x202:
+		if hdrDrag >= 0 {
+			updateHDRDrag(xy(l))
+			endHDRDrag()
+		}
+		return 0
+	case 0x215, 0x1f:
+		endHDRDrag()
+		return 0
 	case 0x200:
+		if hdrDrag >= 0 {
+			updateHDRDrag(xy(l))
+			return 0
+		}
 		a := ""
 		for _, b := range buttons {
 			if b.enabled && b.r.inside(xy(l)) {
@@ -1812,6 +1946,11 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		drop(w)
 		return 0
 	case 0x10:
+		if len(pendingDeletes) != 0 {
+			closeAfterDelete = true
+			setCopyStatus("Finishing recycle operations…", false)
+			return 0
+		}
 		if reviewBusy {
 			call(user, "MessageBoxW", h, u("An export or copy is still running. Close after it finishes."), u("Review"), 0x40)
 			return 0
@@ -1868,10 +2007,10 @@ func main() {
 		}
 		return call(user, "RegisterClassExW", ptr(&wc)) != 0
 	}
-	if !register("FotosFastMain", syscall.NewCallback(wndProc), 3) || !register("FotosFastCanvas", syscall.NewCallback(canvasProc), 11) || !register("FotosReviewPanel", syscall.NewCallback(reviewPanelProc), 3) {
+	if !register("FotosFastMain", syscall.NewCallback(wndProc), 11) || !register("FotosFastCanvas", syscall.NewCallback(canvasProc), 11) || !register("FotosReviewPanel", syscall.NewCallback(reviewPanelProc), 3) {
 		return
 	}
-	hwnd = call(user, "CreateWindowExW", 0, u("FotosFastMain"), u("Photo Lite Fast 14.0"), 0x02cf0000, n(-2147483648), n(-2147483648), n(S(1120)), n(S(740)), 0, 0, instance, 0)
+	hwnd = call(user, "CreateWindowExW", 0, u("FotosFastMain"), u(appTitle), 0x02cf0000, n(-2147483648), n(-2147483648), n(S(1120)), n(S(740)), 0, 0, instance, 0)
 	if hwnd == 0 {
 		return
 	}

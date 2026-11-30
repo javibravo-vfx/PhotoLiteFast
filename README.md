@@ -1,22 +1,23 @@
-# Photo Lite Fast
+# Photo Lite Fast 25.0
 
-Visor de imágenes nativo y portable para Windows 10/11 x64, con modo **Review** para anotar frames
-(rectángulos, flechas, texto, notas numeradas, trazo libre) y exportar. Sin instalación, sin runtime externo.
+**by Javi Bravo** — visor de imágenes portable para Windows 10/11 x64 con herramientas de review para VFX.
 
-- WIC para decodificar, Direct2D/DirectWrite para dibujar.
-- Las notas se guardan al lado de la imagen como `imagen.ext.review.json` (la original nunca se modifica).
-- Funciona como visor de [VFX Explorer](https://github.com/javibravo-vfx/VFX-Explorer): si `PhotoLiteFast*.exe`
-  está en la carpeta de VFX Explorer, lo usa automáticamente para abrir imágenes.
+[Descargar la última versión](https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest)
 
-El detalle de atajos, herramientas y cambios por versión está en [README.txt](README.txt).
+- Navegación rápida por carpetas, caché en RAM, zoom y pan con Direct2D y WIC.
+- JPEG, PNG, TIFF y otros formatos compatibles con WIC; EXR y Radiance HDR con controles de color, canales y AOVs. Extended añade DLLs de OpenEXRCore para compresiones adicionales (experimentales). RAW de cámara mediante WIC o preview embebida; no revelado completo LibRaw.
+- Review vectorial: pincel, flechas curvas, texto editable, marcadores numerados, goma, selección múltiple y exportaciones PNG/JPG/JPG 4K. Las notas editables se guardan en `imagen.ext.review.json` al guardar; no se modifica la imagen original.
+- Portable, sin instalación ni caché persistente de imágenes. Recuerda la ventana en un pequeño JSON junto al ejecutable.
+- Integración con [VFX Explorer](https://github.com/javibravo-vfx/VFX-Explorer): coloca `PhotoLiteFast*.exe` junto al explorador.
+- V25: About en el menú contextual con crédito y enlace a este repositorio.
+
+Consulta [README.txt](README.txt) para atajos, changelog y limitaciones. La gestión de color ACES 1.x no sustituye una configuración OCIO completa. La validación visual y el rendimiento en Windows siguen pendientes.
 
 ## Compilar
 
-```
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast14.exe .
+```sh
 go test ./...
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast25.exe .
 ```
 
-GitHub Actions lo compila en cada push (artefacto `PhotoLiteFast-win64`) y, con un tag `v*`, lo publica como Release.
-
-Creado por Javi Bravo · [github.com/javibravo-vfx](https://github.com/javibravo-vfx)
+GitHub Actions compila y prueba el núcleo en cada push. Los tags `v*` activan la publicación de release.

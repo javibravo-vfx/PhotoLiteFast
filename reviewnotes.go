@@ -37,6 +37,7 @@ func readNotes(path string) (*reviewDoc, error) {
 		return nil, fmt.Errorf("invalid review notes")
 	}
 	d.emptySidecar = len(d.Marks) == 0
+	d.rememberSaved()
 	for i := range d.Marks {
 		prepareInk(&d.Marks[i])
 	}
@@ -57,7 +58,7 @@ func writeNotes(path string, d *reviewDoc) error {
 		if e != nil && !os.IsNotExist(e) {
 			return e
 		}
-		d.dirty = false
+		d.rememberSaved()
 		d.emptySidecar = false
 		return nil
 	}
@@ -81,7 +82,7 @@ func writeNotes(path string, d *reviewDoc) error {
 	if e = os.Rename(tmp, name); e != nil {
 		return e
 	}
-	d.dirty = false
+	d.rememberSaved()
 	d.emptySidecar = false
 	return nil
 }

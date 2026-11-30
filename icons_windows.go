@@ -180,6 +180,12 @@ func vectorIcon(dc uintptr, x, y int, name string, c uintptr) bool {
 		line(-3, -7, -3, 7)
 		line(-6, 7, 0, 7)
 		line(1, 7, 3, 2, 7, -2, 10, 1, 6, 5, 1, 7)
+	case "crosshair":
+		ellipse(-6, -6, 12, 12)
+		line(-10, 0, -3, 0)
+		line(3, 0, 10, 0)
+		line(0, -10, 0, -3)
+		line(0, 3, 0, 10)
 	case "rvpin":
 		ellipse(-8, -8, 16, 16)
 		line(-2, -3, 0, -5, 0, 5)
@@ -259,17 +265,17 @@ func overlayGDIPlus(dc uintptr, p *pixels, r rectF, d *reviewDoc) bool {
 	conv := func(q reviewPoint) iconPoint {
 		return iconPoint{float32(float64(r.L) + q.X*sx), float32(float64(r.T) + q.Y*sy)}
 	}
-	argb := func(c uint32) uintptr {
-		return 0xff000000 | uintptr((c&255)<<16) | uintptr(c&0xff00) | uintptr((c>>16)&255)
-	}
-	var family uintptr
-	call(gdip, "GdipCreateFontFamilyFromName", u("Segoe UI"), 0, uintptr(unsafe.Pointer(&family)))
-	if family != 0 {
-		defer call(gdip, "GdipDeleteFontFamily", family)
-	}
+
 	draw := func(m mark) {
 		if len(m.Points) == 0 {
 			return
+		}
+		alpha := uintptr(255)
+		if m.eraseGhost {
+			alpha = 56
+		}
+		argb := func(c uint32) uintptr {
+			return alpha<<24 | uintptr((c&255)<<16) | uintptr(c&0xff00) | uintptr((c>>16)&255)
 		}
 		var pen uintptr
 		w := m.Width * sx
@@ -304,15 +310,32 @@ func overlayGDIPlus(dc uintptr, p *pixels, r rectF, d *reviewDoc) bool {
 			}
 		}
 		label := func(s string, x, y float64, shadow, center bool) {
-			if s == "" || family == 0 {
+			if s == "" {
 				return
 			}
+			style := m.Font
+			weight := uintptr(0)
+			color := m.Color
+			if center {
+				style = "clean"
+				weight = 1
+				_, color, _ = pinFillColor(m)
+			}
+			var family uintptr
+			call(gdip, "GdipCreateFontFamilyFromName", u(fontFamily(style)), 0, ptr(&family))
+			if family == 0 {
+				call(gdip, "GdipCreateFontFamilyFromName", u("Segoe UI"), 0, ptr(&family))
+			}
+			if family == 0 {
+				return
+			}
+			defer call(gdip, "GdipDeleteFontFamily", family)
 			var ft uintptr
 			sz := m.FontSize * sx
 			if sz < 1 {
 				sz = 1
 			}
-			if call(gdip, "GdipCreateFont", family, f32(sz), 0, 2, uintptr(unsafe.Pointer(&ft))) != 0 || ft == 0 {
+			if call(gdip, "GdipCreateFont", family, f32(sz), weight, 2, uintptr(unsafe.Pointer(&ft))) != 0 || ft == 0 {
 				return
 			}
 			defer call(gdip, "GdipDeleteFont", ft)
@@ -326,9 +349,9 @@ func overlayGDIPlus(dc uintptr, p *pixels, r rectF, d *reviewDoc) bool {
 				if call(gdip, "GdipCreatePath", 1, ptr(&path)) == 0 && path != 0 {
 					defer call(gdip, "GdipDeletePath", path)
 					rc := [4]float32{0, 0, float32(sz * 10), float32(sz * 4)}
-					if call(gdip, "GdipAddPathString", path, ptr(&ss[0]), uintptr(len(ss)-1), family, 0, f32(sz), ptr(&rc[0]), 0) == 0 {
+					if call(gdip, "GdipAddPathString", path, ptr(&ss[0]), uintptr(len(ss)-1), family, weight, f32(sz), ptr(&rc[0]), 0) == 0 {
 						var b [4]float32
-						if call(gdip, "GdipGetPathWorldBounds", path, ptr(&b[0]), 0, 0) == 0 && call(gdip, "GdipCreateSolidFill", argb(m.Color), ptr(&br)) == 0 && br != 0 {
+						if call(gdip, "GdipGetPathWorldBounds", path, ptr(&b[0]), 0, 0) == 0 && call(gdip, "GdipCreateSolidFill", argb(color), ptr(&br)) == 0 && br != 0 {
 							defer call(gdip, "GdipDeleteBrush", br)
 							var mx uintptr
 							if call(gdip, "GdipCreateMatrix2", f32(1), 0, 0, f32(1), f32(float64(q.X-b[0]-b[2]/2)), f32(float64(q.Y-b[1]-b[3]/2)), ptr(&mx)) == 0 && mx != 0 {
@@ -363,9 +386,9 @@ func overlayGDIPlus(dc uintptr, p *pixels, r rectF, d *reviewDoc) bool {
 			}
 			if shadow {
 				off := float32(sz * .035)
-				put(off, off, 0xa6000000)
+				put(off, off, (alpha*166/255)<<24)
 			}
-			put(0, 0, argb(m.Color))
+			put(0, 0, argb(color))
 			runtime.KeepAlive(ss)
 		}
 		a, b := m.Points[0], m.Points[len(m.Points)-1]
@@ -448,12 +471,18 @@ func overlayGDIPlus(dc uintptr, p *pixels, r rectF, d *reviewDoc) bool {
 			label(m.Text, a.X, a.Y, true, false)
 		case "pin":
 			sz := m.FontSize
-			ellipse(a.X, a.Y, sz*.72, sz*.72, true, 0xd9000000)
-			ellipse(a.X, a.Y, sz*.72, sz*.72, false, 0)
+			radius := pinRadius(m)
+			edge := math.Max(sz*.065, math.Min(m.Width*.7, sz*.13))
+			ellipse(a.X+sz*.035, a.Y+sz*.055, radius+edge*.6, radius+edge*.6, true, (alpha*115/255)<<24)
+			bg, _, opacity := pinFillColor(m)
+			col := argb(bg)&0xffffff | uintptr(float64(alpha)*float64(opacity))<<24
+			ellipse(a.X, a.Y, radius, radius, true, col)
+			call(gdip, "GdipSetPenWidth", pen, f32(edge*sx))
+			ellipse(a.X, a.Y, radius, radius, false, 0)
 			num := fmt.Sprint(m.Number)
 			oldSize := m.FontSize
-			m.FontSize *= math.Min(1, 2.3/float64(len(num)))
-			label(num, a.X+pinOpticalOffset(num, m.FontSize), a.Y, false, true)
+			m.FontSize = pinNumberSize(m)
+			label(num, a.X, a.Y, false, true)
 			m.FontSize = oldSize
 			label(m.Text, a.X+sz, a.Y-sz*.6, true, false)
 		}
@@ -485,7 +514,7 @@ func overlayGDIPlus(dc uintptr, p *pixels, r rectF, d *reviewDoc) bool {
 			}
 			for _, pt := range pts {
 				q := conv(pt)
-				sz := S(4)
+				sz := S(3)
 				rc := R(int(q.X)-sz, int(q.Y)-sz, sz*2, sz*2)
 				fill(dc, rc, bar)
 				stroke(dc, rc, accent)

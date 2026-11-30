@@ -16,6 +16,12 @@ func fitScale(cw, ch, w, h int, upscale bool) float64 {
 	}
 	return v
 }
+func fillScale(cw, ch, w, h int) float64 {
+	if w <= 0 || h <= 0 {
+		return 1
+	}
+	return math.Max(float64(max(1, cw))/float64(w), float64(max(1, ch))/float64(h))
+}
 func formatSize(n int64) string {
 	if n < 1024 {
 		return fmt.Sprintf("%d B", n)

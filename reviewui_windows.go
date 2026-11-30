@@ -9,22 +9,24 @@ import (
 	"syscall"
 )
 
-var reviewToolbar, reviewProperties, reviewUtilities uintptr
+var reviewToolbar, reviewProperties, reviewUtilities, reviewList, zoomPanel uintptr
+var reviewListOffset int
+var reviewListPath string
 var panelHits = map[uintptr][]hit{}
 var panelSizes = map[uintptr]rect{}
 var panelVisible = map[uintptr]bool{}
 var panelHover string
 var hoveredPanel uintptr
-var rvPanel = rgb(35, 35, 43)
-var rvBorder = rgb(69, 69, 83)
-var rvAccent = rgb(184, 174, 255)
-var rvSelected = rgb(70, 65, 105)
-var rvHover = rgb(52, 50, 67)
+var rvPanel = rgb(28, 28, 30)
+var rvBorder = rgb(52, 52, 55)
+var rvAccent = rgb(36, 199, 230)
+var rvSelected = rgb(31, 57, 65)
+var rvHover = rgb(43, 43, 46)
 var reviewFontSize = 24
 var reviewColorsExtra = []uint32{0x4040ff, 0x44dcff, 0x77e35a, 0xffc45a, 0xffffff, 0x202020, 0xe789cc, 0x8c8cff}
 
 func initReviewPanels() {
-	for _, p := range []*uintptr{&reviewToolbar, &reviewProperties, &reviewUtilities} {
+	for _, p := range []*uintptr{&reviewToolbar, &reviewProperties, &reviewUtilities, &reviewList, &zoomPanel} {
 		*p = call(user, "CreateWindowExW", 0, u("FotosReviewPanel"), u(""), 0x44000000, 0, 0, 1, 1, hwnd, 0, instance, 0)
 	}
 }
@@ -59,30 +61,46 @@ func layoutReviewPanels() {
 	if reviewToolbar == 0 {
 		return
 	}
-	top := S(48)
-	bottom := S(44)
+	top, bottom := chromeTopHeight(), chromeBottomHeight()
 	if fullscreen {
-		top = 0
-		bottom = 0
+		top, bottom = 0, 0
 	}
-	// Centered toolbar and independent left/right floating panels, over the image.
-	tw := S(432)
-	th := S(48)
-	y := top + S(12)
-	placePanel(reviewToolbar, R((width-tw)/2, y, tw, th), reviewMode)
-	pw := S(174)
-	ph := S(264)
-	py := y + th + S(10)
-	showProps := reviewMode && (reviewTool != "hand" && reviewTool != "eraser" && (reviewTool != "pan" || selectedIndex >= 0))
-	// Avoid covering the entire frame on very small windows.
-	ph = min(ph, max(S(80), height-bottom-py-S(10)))
-	placePanel(reviewProperties, R(S(12), py, pw, ph), showProps)
-	uw := S(498)
-	uh := S(44)
-	placePanel(reviewUtilities, R(width-uw-S(12), height-bottom-uh-S(12), uw, uh), reviewMode)
+	dock := reviewMode && !fullscreen
+	// Left rail, right inspector; utilities float in the top edge of the canvas.
+	toolW := S(36)
+	toolH := S(286)
+	rightW := S(174)
+	avail := height - top - bottom
+	placePanel(reviewToolbar, R(S(6), top+S(6), toolW, toolH), dock)
+	showProps := dock && reviewTool != "hand" && (reviewTool != "pan" || selectedIndex >= 0)
+	ph := S(232)
+	if reviewTool == "eraser" {
+		ph = S(100)
+	} else if reviewTool == "text" || reviewTool == "pin" {
+		ph = S(258)
+	} else if _, m, ok := selectedMark(); len(selectedGroup) > 1 || ok && (m.Kind == "text" || m.Kind == "pin") {
+		ph = S(258)
+	}
+	listH := max(S(50), avail-S(12))
+	if showProps {
+		listH = max(S(50), avail-ph-S(18))
+		ph = min(ph, max(1, avail-listH-S(18)))
+	}
+	placePanel(reviewList, R(width-rightW-S(5), top+S(6), rightW, listH), dock)
+	placePanel(reviewProperties, R(width-rightW-S(5), top+listH+S(12), rightW, ph), showProps)
+	ux := S(48)
+	right := width - S(184)
+	uw := S(394)
+	placePanel(reviewUtilities, R(ux+(right-ux-uw)/2, top+S(6), uw, S(34)), dock)
+	// Zoom is common to every image; outside fullscreen keep the same position.
+	zr := width - S(8)
+	if dock {
+		zr = right - S(8)
+	}
+	placePanel(zoomPanel, R(zr-S(248), height-bottom-S(38), S(248), S(32)), !fullscreen && current != "")
 }
 func invalidateReviewPanels() {
-	for _, h := range []uintptr{reviewToolbar, reviewProperties, reviewUtilities} {
+	for _, h := range []uintptr{reviewToolbar, reviewProperties, reviewUtilities, reviewList, zoomPanel} {
 		if h != 0 && panelVisible[h] {
 			call(user, "InvalidateRect", h, 0, 0)
 		}
@@ -106,10 +124,11 @@ func panelButton(h, dc uintptr, r rect, a, ico, label, tip string, en, active bo
 	if !en {
 		c = rgb(105, 105, 118)
 	} else if active {
-		roundFill(dc, r, rvSelected, 9)
+		roundFill(dc, r, rvSelected, 5)
+		stroke(dc, r, rvAccent)
 		c = rvAccent
 	} else if hoveredPanel == h && panelHover == a {
-		roundFill(dc, r, rvHover, 9)
+		roundFill(dc, r, rvHover, 5)
 	}
 	if ico != "" {
 		icon(dc, int(r.L)+r.w()/2, int(r.T)+r.h()/2, ico, c)
@@ -121,19 +140,19 @@ func panelButton(h, dc uintptr, r rect, a, ico, label, tip string, en, active bo
 
 // Direct export buttons: cyan outline and icon, white label, matching the approved mockup.
 func exportPanelButton(h, dc uintptr, x, w int, a, label, tip string, en bool) {
-	r := R(S(x), S(5), S(w), S(34))
+	r := R(S(x), S(4), S(w), S(26))
 	panelHits[h] = append(panelHits[h], hit{r, a, tip, en})
-	outline, labelColor, back := rgb(22, 200, 236), fg, rgb(27, 32, 40)
+	c := accent
 	if !en {
-		outline, labelColor, back = rgb(73, 85, 91), rgb(125, 125, 135), rvPanel
-	} else if hoveredPanel == h && panelHover == a {
-		back = rgb(32, 64, 76)
+		c = muted
 	}
-	roundFill(dc, r, outline, 9)
-	inset := max(1, S(1))
-	roundFill(dc, R(int(r.L)+inset, int(r.T)+inset, r.w()-2*inset, r.h()-2*inset), back, 7)
-	icon(dc, S(x+14), S(22), "rvexport", outline)
-	text(dc, R(S(x+27), S(5), S(w-30), S(34)), label, labelColor, smallFont, 1)
+	back := rgb(27, 34, 38)
+	if hoveredPanel == h && panelHover == a && en {
+		back = rvSelected
+	}
+	roundFill(dc, r, back, 5)
+	stroke(dc, r, c)
+	text(dc, r, label, c, smallFont, 1)
 }
 func panelLabel(dc uintptr, y int, s string) {
 	text(dc, R(S(12), S(y), S(150), S(20)), s, muted, smallFont, 0)
@@ -153,12 +172,19 @@ func paintPanel(h, dc uintptr) {
 	case reviewToolbar:
 		tools := []struct{ k, i, tip, key string }{{"hand", "rvhand", "Hand / pan (Space or H)", "H"}, {"pan", "rvpan", "Selection / drag to select multiple (V)", "V"}, {"box", "rvbox", "Rectangle (R)", "R"}, {"ellipse", "rvellipse", "Ellipse (O)", "O"}, {"arrow", "rvarrow", "Arrow (A); drag middle handle to curve", "A"}, {"line", "rvline", "Line (L)", "L"}, {"pen", "rvpen", "Draw (B)", "B"}, {"text", "rvtext", "Text (T)", "T"}, {"pin", "rvpin", "Numbered note (N)", "N"}, {"eraser", "rveraser", "Eraser (X); drag to erase", "X"}}
 		for i, t := range tools {
-			x := S(6 + i*42)
-			r := R(x, S(5), S(39), S(37))
+			x := S(3)
+			y := S(3 + i*28)
+			r := R(x, y, S(30), S(27))
 			panelButton(h, dc, r, "rvtool:"+t.k, t.i, "", t.tip, en, reviewTool == t.k)
-			text(dc, R(x+S(27), S(3), S(11), S(12)), t.key, muted, smallFont, 1)
 		}
 	case reviewProperties:
+		if reviewTool == "eraser" {
+			panelLabel(dc, 7, "Eraser mode")
+			panelButton(h, dc, R(S(10), S(30), S(75), S(28)), "rveraseobject", "", "Object", "Erase whole annotations on release", en, !eraseSegments)
+			panelButton(h, dc, R(S(89), S(30), S(75), S(28)), "rverasesegment", "", "Stroke", "Cut freehand strokes; erase other objects whole", en, eraseSegments)
+			text(dc, R(S(10), S(63), S(154), S(24)), "Drag to erase · Esc cancels", muted, smallFont, 0)
+			break
+		}
 		color := reviewColor
 		w := reviewWidth
 		fs := reviewFontSize
@@ -170,8 +196,8 @@ func paintPanel(h, dc uintptr) {
 		panelLabel(dc, 7, "Stroke")
 		for i, c := range reviewColorsExtra {
 			x := S(12 + (i%4)*38)
-			y := S(32 + (i/4)*31)
-			r := R(x, y, S(30), S(27))
+			y := S(26 + (i/4)*27)
+			r := R(x, y, S(30), S(24))
 			a := fmt.Sprintf("rvcolor%d", i)
 			panelButton(h, dc, r, a, "", "", "Stroke color", en, c == color)
 			roundFill(dc, R(x+S(5), y+S(4), S(20), S(19)), uintptr(c), 5)
@@ -179,12 +205,12 @@ func paintPanel(h, dc uintptr) {
 				stroke(dc, R(x+S(5), y+S(4), S(20), S(19)), rvBorder)
 			}
 		}
-		panelLabel(dc, 97, "Stroke width")
+		panelLabel(dc, 80, "Stroke width")
 		for i, v := range []int{2, 4, 8} {
 			x := S(12 + i*51)
-			r := R(x, S(120), S(47), S(30))
+			r := R(x, S(101), S(47), S(30))
 			panelButton(h, dc, r, fmt.Sprintf("rvw:%d", v), "", "", fmt.Sprintf("%d px", v), en, math.Abs(float64(w-v)) <= 1)
-			roundFill(dc, R(x+S(10), S(135)-S(v)/2, S(27), S(v)), fg, v)
+			roundFill(dc, R(x+S(10), S(116)-S(v)/2, S(27), S(v)), fg, v)
 		}
 		arrowProps := (reviewTool == "arrow" && !sel) || (sel && m.Kind == "arrow" && len(selectedGroup) < 2)
 		if arrowProps {
@@ -192,40 +218,63 @@ func paintPanel(h, dc uintptr) {
 			if sel {
 				startTip, endTip = tipStyle(m, true), tipStyle(m, false)
 			}
-			text(dc, R(S(12), S(157), S(72), S(20)), "Start", muted, smallFont, 0)
-			text(dc, R(S(91), S(157), S(70), S(20)), "End", muted, smallFont, 0)
+			text(dc, R(S(12), S(135), S(72), S(20)), "Start", muted, smallFont, 0)
+			text(dc, R(S(91), S(135), S(70), S(20)), "End", muted, smallFont, 0)
 			for i, v := range []string{startTip, endTip} {
 				x := 12 + i*79
 				side := "start"
 				if i == 1 {
 					side = "end"
 				}
-				r := R(S(x), S(180), S(70), S(29))
+				r := R(S(x), S(156), S(70), S(29))
 				a := "rvpick:" + side + ":" + v
 				panelButton(h, dc, r, a, "", "", "Choose "+side+" arrowhead", en, false)
 				prefix := "rvtip_"
 				if i == 0 {
 					prefix = "rvstart_"
 				}
-				icon(dc, S(x+26), S(194), prefix+v, fg)
-				icon(dc, S(x+56), S(194), "rvdown", muted)
+				icon(dc, S(x+26), S(170), prefix+v, fg)
+				icon(dc, S(x+56), S(170), "rvdown", muted)
 			}
-			panelButton(h, dc, R(S(12), S(220), S(47), S(31)), "rvreverse", "rvreverse", "", "Swap start and end arrowheads", en, false)
-			panelButton(h, dc, R(S(63), S(220), S(47), S(31)), "rvstraight", "rvstraight", "", "Straighten curved arrow", sel && len(m.Points) == 3, false)
-			panelButton(h, dc, R(S(114), S(220), S(47), S(31)), "rvremove", "delete", "", "Delete selected", sel, false)
+			panelButton(h, dc, R(S(12), S(193), S(47), S(31)), "rvreverse", "rvreverse", "", "Swap start and end arrowheads", en, false)
+			panelButton(h, dc, R(S(63), S(193), S(47), S(31)), "rvstraight", "rvstraight", "", "Straighten curved arrow", sel && len(m.Points) == 3, false)
+			panelButton(h, dc, R(S(114), S(193), S(47), S(31)), "rvremove", "delete", "", "Delete selected", sel, false)
 		} else {
-			panelLabel(dc, 158, "Font size")
-			for i, v := range []int{16, 24, 36} {
-				panelButton(h, dc, R(S(12+i*51), S(181), S(47), S(29)), fmt.Sprintf("rvf:%d", v), "", []string{"S", "M", "L"}[i], fmt.Sprintf("Text size %d px", v), en, math.Abs(float64(fs-v)) <= 2)
+			textProps := reviewTool == "text" || reviewTool == "pin" || len(selectedGroup) > 1 || sel && (m.Kind == "text" || m.Kind == "pin")
+			y := 145
+			if textProps {
+				fontStyle, pinStyle := reviewFontStyle, reviewPinStyle
+				if sel {
+					fontStyle, pinStyle = m.Font, m.PinStyle
+				}
+				if fontStyle == "" {
+					fontStyle = "clean"
+				}
+				if pinStyle == "" {
+					pinStyle = "ring"
+				}
+				panelLabel(dc, 130, "Text size")
+				for i, v := range []int{16, 24, 36} {
+					panelButton(h, dc, R(S(12+i*51), S(148), S(47), S(22)), fmt.Sprintf("rvf:%d", v), "", []string{"S", "M", "L"}[i], fmt.Sprintf("Text size %d px", v), en, math.Abs(float64(fs-v)) <= 2)
+				}
+				for i, v := range []string{"clean", "hand", "script"} {
+					panelButton(h, dc, R(S(12+i*51), S(173), S(47), S(23)), "rvfont:"+v, "", []string{"Clean", "Hand", "Script"}[i], fontFamily(v), en, fontStyle == v)
+				}
+				if reviewTool == "pin" || sel && m.Kind == "pin" || len(selectedGroup) > 1 {
+					panelButton(h, dc, R(S(12), S(199), S(47), S(23)), "rvpin:solid", "", "Solid", "Filled numbered marker", en, pinStyle == "solid")
+					panelButton(h, dc, R(S(63), S(199), S(47), S(23)), "rvpin:ring", "", "Ring", "Outlined numbered marker", en, pinStyle == "ring")
+					panelButton(h, dc, R(S(114), S(199), S(47), S(23)), "rvfillpick", "", "Fill…", "Choose independent badge fill color", en, false)
+				}
+				y = 224
 			}
 			if len(selectedGroup) > 1 {
-				panelButton(h, dc, R(S(118), S(220), S(43), S(31)), "rvremove", "delete", "", "Delete selection", true, false)
-				text(dc, R(S(12), S(220), S(100), S(31)), fmt.Sprintf("%d selected", len(selectedGroup)), fg, smallFont, 0)
+				panelButton(h, dc, R(S(118), S(y), S(43), S(29)), "rvremove", "delete", "", "Delete selection", true, false)
+				text(dc, R(S(12), S(y), S(100), S(29)), fmt.Sprintf("%d selected", len(selectedGroup)), fg, smallFont, 0)
 			} else if sel {
 				_, can := convertArrow(m)
-				panelButton(h, dc, R(S(12), S(220), S(47), S(31)), "rvconvert", "rvconvert", "", "Convert line / arrow", can, false)
-				panelButton(h, dc, R(S(63), S(220), S(47), S(31)), "rvedit", "rvedit", "", "Edit text (Enter)", m.Kind == "text" || m.Kind == "pin", false)
-				panelButton(h, dc, R(S(114), S(220), S(47), S(31)), "rvremove", "delete", "", "Delete selected", true, false)
+				panelButton(h, dc, R(S(12), S(y), S(47), S(29)), "rvconvert", "rvconvert", "", "Convert line / arrow", can, false)
+				panelButton(h, dc, R(S(63), S(y), S(47), S(29)), "rvedit", "rvedit", "", "Edit text (Enter)", m.Kind == "text" || m.Kind == "pin", false)
+				panelButton(h, dc, R(S(114), S(y), S(47), S(29)), "rvremove", "delete", "", "Delete selected", true, false)
 			}
 		}
 
@@ -235,28 +284,78 @@ func paintPanel(h, dc uintptr) {
 			a, i, t string
 			e       bool
 		}{{"rvundo", "rvundo", "Undo (Ctrl+Z)", d != nil && len(d.undo) > 0}, {"rvredo", "rvredo", "Redo (Ctrl+Shift+Z)", d != nil && len(d.redo) > 0}, {"rvclear", "delete", "Clear all (undoable)", has}, {"rvsave", "save", "Save notes (Ctrl+S)", d != nil && (d.dirty || d.emptySidecar)}, {"rvcopy", "rvcopy", "Copy annotated image", has && !reviewBusy && !copyBusy}}
-		x := 5
+		x := 4
 		for _, v := range aa {
+			bw := 27
+			label := ""
+			ico := v.i
 			if v.a == "rvclear" {
-				r := R(S(x), S(5), S(91), S(34))
-				panelButton(h, dc, r, v.a, "", "", v.t, v.e, false)
-				c := fg
-				if !v.e {
-					c = muted
-				}
-				icon(dc, S(x+15), S(22), "delete", c)
-				text(dc, R(S(x+27), S(5), S(61), S(34)), "Clear all", c, smallFont, 0)
-				x += 94
-			} else {
-				panelButton(h, dc, R(S(x), S(5), S(37), S(34)), v.a, v.i, "", v.t, v.e, false)
-				x += 40
+				bw = 62
+				label = "Clear all"
+				ico = ""
 			}
+			panelButton(h, dc, R(S(x), S(4), S(bw), S(26)), v.a, ico, label, v.t, v.e, false)
+			x += bw + 2
 		}
-		fill(dc, R(S(260), S(10), max(1, S(1)), S(24)), rvBorder)
-		canExport := has && !reviewBusy && !copyBusy
-		exportPanelButton(h, dc, 270, 64, "rvexportpng", "PNG", "Export PNG - original resolution, lossless", canExport)
-		exportPanelButton(h, dc, 340, 64, "rvexportjpg", "JPG", "Export JPG - original resolution, quality 92", canExport)
-		exportPanelButton(h, dc, 410, 82, "rvexport4k", "JPG 4K", "Export JPG - max 3840 x 2160", canExport)
+		fill(dc, R(S(192), S(7), 1, S(20)), rvBorder)
+		can := has && !reviewBusy && !copyBusy
+		exportPanelButton(h, dc, 200, 53, "rvexportpng", "PNG", "Export PNG - original resolution", can)
+		exportPanelButton(h, dc, 258, 53, "rvexportjpg", "JPG", "Export JPG - original resolution", can)
+		exportPanelButton(h, dc, 316, 73, "rvexport4k", "JPG 4K", "Export JPG - max 3840 × 2160", can)
+	case reviewList:
+		count := 0
+		if d != nil {
+			count = len(d.Marks)
+		}
+		text(dc, R(S(9), S(3), S(103), S(23)), fmt.Sprintf("Notes (%d)", count), fg, smallFont, 0)
+		panelButton(h, dc, R(S(108), S(3), S(59), S(23)), "rvpresets", "", "Presets", "VFX markup presets", en, false)
+		fill(dc, R(S(7), S(27), rc.w()-S(14), 1), rvBorder)
+		if reviewListPath != current {
+			reviewListPath = current
+			reviewListOffset = 0
+		}
+		rows := max(0, (rc.h()-S(32))/S(27))
+		reviewListOffset = max(0, min(reviewListOffset, max(0, count-rows)))
+		if count == 0 {
+			text(dc, R(S(9), S(29), S(156), S(22)), "No annotations", muted, smallFont, 0)
+		}
+		for j := 0; j < rows && j+reviewListOffset < count; j++ {
+			i := j + reviewListOffset
+			m := d.Marks[i]
+			y := S(31 + j*27)
+			r := R(S(6), y, rc.w()-S(12), S(25))
+			active := false
+			for _, k := range selectionIndices() {
+				if k == i {
+					active = true
+				}
+			}
+			panelButton(h, dc, r, fmt.Sprintf("rvselect:%d", i), "", "", "Select annotation (double-click to edit text)", true, active)
+			roundFill(dc, R(S(12), y+S(8), S(9), S(9)), uintptr(m.Color), 3)
+			title := strings.TrimSpace(strings.ReplaceAll(m.Text, "\n", " "))
+			if title == "" {
+				title = map[string]string{"pen": "Brush", "box": "Rectangle", "ellipse": "Ellipse", "arrow": "Arrow", "line": "Line", "text": "Text", "pin": "Numbered note"}[m.Kind]
+			}
+			if m.Kind == "pin" {
+				title = fmt.Sprintf("%d · %s", m.Number, title)
+			}
+			text(dc, R(S(29), y, rc.w()-S(41), S(25)), title, fg, smallFont, 0)
+		}
+	case zoomPanel:
+		p := currentPixels()
+		labels := []string{"", "", "Fit", "Fill", "1:1", "—"}
+		icons := []string{"minus", "plus", "", "", "", ""}
+		actions := []string{"minus", "plus", "fit", "fill", "actual", "actual"}
+		if p != nil {
+			labels[5] = fmt.Sprintf("%.1f%%", scale(p)*100)
+		}
+		x := 3
+		for i, w := range []int{29, 29, 36, 36, 37, 66} {
+			active := i == 2 && fitEnabled && !hdrFillEnabled && !actualEnabled || i == 3 && hdrFillEnabled && !actualEnabled || i == 4 && actualEnabled
+			panelButton(h, dc, R(S(x), S(3), S(w), S(26)), actions[i], icons[i], labels[i], "Zoom / Fit / Fill / actual size", p != nil, active)
+			x += w + 2
+		}
+
 	}
 }
 func reviewPanelProc(h, m, w, l uintptr) uintptr {
@@ -276,17 +375,64 @@ func reviewPanelProc(h, m, w, l uintptr) uintptr {
 		for _, b := range panelHits[h] {
 			if b.enabled && b.r.inside(xy(l)) {
 				finishInline(true)
-				if strings.HasPrefix(b.action, "rvpick:") {
+				if b.action == "rvfillpick" {
+					choosePinFill()
+				} else if b.action == "rvpresets" {
+					choosePreset()
+				} else if strings.HasPrefix(b.action, "rvpick:") {
 					parts := strings.Split(b.action, ":")
 					if len(parts) == 3 {
 						chooseArrowTip(h, parts[1], parts[2])
 					}
 				} else {
-					reviewAction(b.action)
+					if strings.HasPrefix(b.action, "rvselect:") {
+						var i int
+						if _, e := fmt.Sscanf(b.action, "rvselect:%d", &i); e == nil {
+							if d := activeDoc(); d != nil && i >= 0 && i < len(d.Marks) {
+								cancelMark()
+								selectIndices([]int{i})
+								reviewTool = "pan"
+								redraw()
+								call(user, "SetFocus", canvas)
+							}
+						}
+					} else {
+						action(b.action)
+						if h == zoomPanel && inlineEdit == 0 {
+							call(user, "SetFocus", canvas)
+						}
+					}
 				}
 				break
 			}
 		}
+		return 0
+	case 0x203:
+		if h == reviewList {
+			for _, b := range panelHits[h] {
+				if b.r.inside(xy(l)) && strings.HasPrefix(b.action, "rvselect:") {
+					var i int
+					if _, e := fmt.Sscanf(b.action, "rvselect:%d", &i); e == nil {
+						if d := activeDoc(); d != nil && i >= 0 && i < len(d.Marks) {
+							selectIndices([]int{i})
+							editSelected()
+							redraw()
+						}
+					}
+					break
+				}
+			}
+		}
+		return 0
+	case 0x20a:
+		if h == reviewList {
+			reviewListOffset = max(0, reviewListOffset-int(int16(w>>16))/120*3)
+			call(user, "InvalidateRect", h, 0, 0)
+			return 0
+		}
+		p := xy(l)
+		call(user, "ScreenToClient", canvas, ptr(&p))
+		zoomAt(relativeZoom(currentPixels())*math.Pow(1.18, float64(int16(w>>16))/120), p)
 		return 0
 	case 0x200:
 		a := ""
@@ -338,7 +484,7 @@ func startInline(m mark, i int) {
 	if inlineEdit == 0 {
 		return
 	}
-	inlineFont = call(gdi, "CreateFontW", n(-sz), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, u("Segoe UI"))
+	inlineFont = call(gdi, "CreateFontW", n(-sz), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, u(fontFamily(m.Font)))
 	call(user, "SendMessageW", inlineEdit, 0x30, inlineFont, 1)
 	call(user, "SendMessageW", inlineEdit, 0xc5, 1500, 0)
 	inlineOldProc = call(user, "SetWindowLongPtrW", inlineEdit, n(-4), syscall.NewCallback(inlineProc))
@@ -416,4 +562,49 @@ func inlineProc(h, m, w, l uintptr) uintptr {
 		call(user, "InvalidateRect", canvas, 0, 0)
 	}
 	return result
+}
+
+func choosePreset() {
+	menu := call(user, "CreatePopupMenu")
+	if menu == 0 {
+		return
+	}
+	defer call(user, "DestroyMenu", menu)
+	for i, p := range markupPresets {
+		call(user, "AppendMenuW", menu, 0, uintptr(i+1), u(p.Name))
+	}
+	var pt point
+	call(user, "GetCursorPos", ptr(&pt))
+	choice := call(user, "TrackPopupMenu", menu, 0x100|0x80|2, n(int(pt.X)), n(int(pt.Y)), 0, hwnd, 0)
+	if choice > 0 && choice <= uintptr(len(markupPresets)) {
+		reviewAction(fmt.Sprintf("rvpreset:%d", choice-1))
+	}
+}
+
+func choosePinFill() {
+	menu := call(user, "CreatePopupMenu")
+	if menu == 0 {
+		return
+	}
+	defer call(user, "DestroyMenu", menu)
+	// Values encode COLORREF+1.
+	values := []uint32{0, 0x171717 + 1, 0xffffff + 1, 0x4040ff + 1, 0x44dcff + 1, 0x77e35a + 1, 0xffc45a + 1}
+	names := []string{"Auto", "Charcoal", "White", "Red", "Yellow", "Green", "Cyan"}
+	active := reviewPinFill
+	if _, m, ok := selectedMark(); ok {
+		active = m.PinFill
+	}
+	for i, p := range names {
+		flags := uintptr(0)
+		if active == values[i] {
+			flags = 8
+		}
+		call(user, "AppendMenuW", menu, flags, uintptr(i+1), u(p))
+	}
+	var pt point
+	call(user, "GetCursorPos", ptr(&pt))
+	choice := call(user, "TrackPopupMenu", menu, 0x100|0x80|2, n(int(pt.X)), n(int(pt.Y)), 0, hwnd, 0)
+	if choice > 0 && choice <= uintptr(len(values)) {
+		reviewAction(fmt.Sprintf("rvpinfill:%d", values[choice-1]))
+	}
 }

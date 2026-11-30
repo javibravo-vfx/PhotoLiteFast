@@ -31,15 +31,15 @@ func textOrigin(m mark) reviewPoint {
 	}
 	return a
 }
-func newReviewLayout(wf uintptr, s string, sz float64) (uintptr, float64, float64) {
+func newReviewLayout(wf uintptr, s string, sz float64, style string, weight uintptr) (uintptr, float64, float64) {
 	if wf == 0 {
 		return 0, 0, 0
 	}
 	sz = math.Max(1, sz)
 	var f, l uintptr
-	family, _ := syscall.UTF16PtrFromString("Segoe UI")
+	family, _ := syscall.UTF16PtrFromString(fontFamily(style))
 	locale, _ := syscall.UTF16PtrFromString("en-us")
-	if failed(com(wf, 15, uintptr(unsafe.Pointer(family)), 0, 400, 0, 5, f32(sz), uintptr(unsafe.Pointer(locale)), uintptr(unsafe.Pointer(&f)))) || f == 0 {
+	if failed(com(wf, 15, uintptr(unsafe.Pointer(family)), 0, weight, 0, 5, f32(sz), uintptr(unsafe.Pointer(locale)), uintptr(unsafe.Pointer(&f)))) || f == 0 {
 		return 0, 0, 0
 	}
 	defer com(f, 2)
@@ -83,7 +83,7 @@ func liveLayout() (uintptr, reviewPoint, float64) {
 	if uiWrite == 0 {
 		uiWrite = newWrite()
 	}
-	l, _, _ := newReviewLayout(uiWrite, inlineNativeText(), m.FontSize)
+	l, _, _ := newReviewLayout(uiWrite, inlineNativeText(), m.FontSize, m.Font, 400)
 	return l, a, m.FontSize
 }
 func inlineClick(pt point) bool {
@@ -239,24 +239,25 @@ type textMetrics struct {
 	Depth, Lines                                                       uint32
 }
 type textMetricKey struct {
-	Text string
-	Size float64
+	Text  string
+	Size  float64
+	Style string
 }
 
 var textMetricCache = map[textMetricKey][2]float64{}
 
-func measureNativeText(s string, sz float64) (float64, float64, bool) {
+func measureNativeText(s string, sz float64, style string) (float64, float64, bool) {
 	if s == "" {
 		return 0, sz * 1.2, true
 	}
-	key := textMetricKey{s, sz}
+	key := textMetricKey{s, sz, style}
 	if v, ok := textMetricCache[key]; ok {
 		return v[0], v[1], true
 	}
 	if uiWrite == 0 {
 		uiWrite = newWrite()
 	}
-	l, _, _ := newReviewLayout(uiWrite, s, sz)
+	l, _, _ := newReviewLayout(uiWrite, s, sz, style, 400)
 	if l == 0 {
 		return 0, 0, false
 	}
