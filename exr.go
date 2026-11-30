@@ -43,8 +43,7 @@ func parseEXR(f *os.File) (exrHeader, error) {
 	if h.Flags&255 != 2 || h.Flags&0x1800 != 0 || h.Flags&0x200 != 0 {
 		return h, errors.New("tiled, deep or multipart EXR requires extended decoder")
 	}
-	var tag, primaries string
-	var aces bool
+	var metadata colorMetadata
 	used := 8
 	for {
 		name, e := strz(r)
@@ -72,10 +71,8 @@ func parseEXR(f *os.File) (exrHeader, error) {
 			return h, e
 		}
 		used += len(typ) + 1 + 4 + n
-		if typ == "string" && colorTagKey(name) {
-			if t := parseColorTag(string(v)); t != "" {
-				tag = t
-			}
+		if typ == "string" {
+			metadata.add(name, string(v))
 		}
 		switch name {
 		case "dataWindow":
@@ -93,11 +90,11 @@ func parseEXR(f *os.File) (exrHeader, error) {
 				for i := range xy {
 					xy[i] = math.Float32frombits(le.Uint32(v[i*4:]))
 				}
-				primaries = identifyPrimaries(xy, "Unknown primaries (linear sRGB assumed)")
+				metadata.primaries = identifyPrimaries(xy, "Unknown primaries (linear sRGB assumed)")
 			}
 		case "acesImageContainerFlag":
 			if n == 4 && le.Uint32(v) == 1 {
-				aces = true
+				metadata.aces = true
 			}
 		case "channels":
 			for len(v) > 0 && v[0] != 0 {
@@ -117,7 +114,7 @@ func parseEXR(f *os.File) (exrHeader, error) {
 			}
 		}
 	}
-	h.Space, h.ColorSource = resolveColor(tag, primaries, aces, h.Space)
+	h.Space, h.ColorSource = metadata.resolve(h.Space)
 	h.Offset = int64(used)
 	if h.W <= 0 || h.H <= 0 || len(h.Channels) == 0 || h.Compression < 0 {
 		return h, errors.New("incomplete EXR header")

@@ -1,3 +1,16 @@
+V26 — FORMAT-AWARE COLOR METADATA
+- EXR default: ACES Rec.709 display, ACEScg assumed input if no reliable
+  pixel encoding metadata is present. Radiance HDR default: sRGB display,
+  Linear sRGB assumed input. Auto display follows the format.
+- Both EXR decoders and HDR use deterministic metadata resolution:
+  supported colorInteropID, recognized chromaticities, direct file encoding
+  tags, then ACES container flag. Conflicts are visible in the status details.
+  Equally ranked conflicting tags use the format fallback; manual input
+  is available. FilmLight camera/working/viewing and Nuke input history
+  are not treated as pixel encoding. Genuine AP0 remains ACES2065-1.
+- EXR and HDR keep separate session color settings, including manual overrides.
+- No change to the ACES transform, GPU renderer or Review.
+
 V25 — ABOUT
 - Right-click > About Photo Lite Fast: version and credit by Javi Bravo.
 - Optional browser link to the official Photo Lite Fast GitHub repository.

@@ -15,7 +15,7 @@ func chromeTopHeight() int    { return S(viewerGeometry().topH) }
 func chromeBottomHeight() int { return S(viewerGeometry().bottomH) }
 
 var inputOptions = []string{"Auto", "ACEScg", "ACES2065-1", "Linear sRGB"}
-var viewOptions = []string{"ACES sRGB", "ACES Rec.709", "sRGB", "Rec.709", "Filmic", "Raw"}
+var viewOptions = []string{"Auto", "ACES sRGB", "ACES Rec.709", "sRGB", "Rec.709", "Filmic", "Raw"}
 var hdrNames = []string{"hdrev", "hdrgamma", "hdrsat"}
 var hdrDrag = -1
 var hdrPending colorLook
@@ -100,7 +100,7 @@ func drawHDRTop(dc uintptr) {
 		return
 	}
 	hdrButton(dc, l.reset, "hdrreset", "rvundo", "", "Reset color settings", enabled)
-	hdrDrop(dc, l.display, "hdrview", "Display: "+look.View, "Display / Viewer Process", enabled)
+	hdrDrop(dc, l.display, "hdrview", "Display: "+displayViewForPath(current, look.View), "Display / Viewer Process (Auto: format default)", enabled)
 	k := look
 	if hdrDrag >= 0 && hdrPendingDirty {
 		k = hdrPending
@@ -155,14 +155,14 @@ func hdrSource(p *pixels) (label, source, detail string) {
 			label = l.Space
 			label = strings.TrimSuffix(label, " (assumed)")
 			switch {
-			case strings.Contains(strings.ToLower(detail), "unrecognized"):
+			case strings.HasPrefix(l.Space, "Unknown"):
 				label = "Linear sRGB"
 				detail += " | Linear sRGB fallback"
 				source = "Unknown"
-			case strings.Contains(strings.ToLower(detail), "assumed"), strings.Contains(strings.ToLower(l.Space), "assumed"):
-				source = "Assumed"
 			case strings.Contains(strings.ToLower(detail), "conflict"):
 				source = "Conflict"
+			case strings.Contains(strings.ToLower(detail), "assumed"), strings.Contains(strings.ToLower(l.Space), "assumed"):
+				source = "Assumed"
 			default:
 				source = "Detected"
 			}
@@ -326,7 +326,7 @@ func hdrAction(a string) bool {
 	case "hdrevplus":
 		k.EV = min(100, k.EV+5)
 	case "hdrreset":
-		k = defaultLook
+		k = autoViewerLook()
 	case "hdrsource":
 		_, _, detail := hdrSource(hdrImage())
 		call(user, "MessageBoxW", hwnd, u(detail), u("Input color space"), 0)

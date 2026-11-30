@@ -5,6 +5,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -15,11 +16,11 @@ func TestColorMetadataV18(t *testing.T) {
 		}
 	}
 	s, why := resolveColor("ACEScg", "Linear sRGB", false, "default")
-	if s != "Linear sRGB" || why != "Chromaticities (tag conflicts: ACEScg)" {
+	if s != "Linear sRGB" || !strings.Contains(why, "conflict") {
 		t.Fatal(s, why)
 	}
 	s, why = resolveColor("ACEScg", "Linear sRGB", true, "default")
-	if s != "ACES2065-1" || why != "ACES flag" {
+	if s != "Linear sRGB" || !strings.Contains(why, "conflict") {
 		t.Fatal(s, why)
 	}
 	b := append([]byte("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\nCOLORSPACE=ACEScg\n\n-Y 1 +X 1\n"), 128, 64, 32, 129)

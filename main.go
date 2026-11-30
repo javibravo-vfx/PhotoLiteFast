@@ -844,6 +844,9 @@ func showPath(path string) {
 	wasEmpty := current == ""
 	endHDRDrag()
 	current = path
+	if isHDR(current) {
+		look = lookForPath(current)
+	}
 	inspectSample = pixelReadout{}
 	index = -1
 	for i, f := range files {

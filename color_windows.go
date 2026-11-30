@@ -10,7 +10,13 @@ import (
 	"unsafe"
 )
 
-var look = defaultLook
+var look = autoViewerLook()
+// Independent session state for Radiance HDR and EXR.
+var formatLooks = [2]colorLook{autoViewerLook(), autoViewerLook()}
+
+func lookForPath(path string) colorLook {
+	return formatLooks[formatLookIndex(path)]
+}
 var inspectColor bool
 var sdrChannel = "RGB"
 
@@ -52,7 +58,7 @@ var inspectSample pixelReadout
 func req(path string, full bool) request {
 	r := request{path: path, full: full}
 	if isHDR(path) {
-		r.look = look
+		r.look = resolvedLookForPath(path, lookForPath(path))
 	} else if sdrChannel != "RGB" {
 		r.look.Channel = sdrChannel
 	}
@@ -121,6 +127,7 @@ func changeLook(v colorLook) {
 		return
 	}
 	look = v
+	formatLooks[formatLookIndex(current)] = v
 	inspectSample = pixelReadout{}
 	clearTiles()
 	schedule()
@@ -229,7 +236,7 @@ func colorMenu() {
 		}
 	}
 	add(m, "Pixel inspector (source values)", inspectColor, toggleInspector)
-	add(m, "Reset color settings", false, func() { changeLook(defaultLook) })
+	add(m, "Reset color settings", false, func() { changeLook(autoViewerLook()) })
 	add(m, "ACES license / reference", false, func() { call(user, "MessageBoxW", hwnd, u(acesLicense), u("ACES 1.x reference implementation"), 0) })
 	var p point
 	call(user, "GetCursorPos", uintptr(unsafe.Pointer(&p)))

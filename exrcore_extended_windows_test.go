@@ -7,6 +7,7 @@ import (
     "os"
     "path/filepath"
     "testing"
+    "strings"
 )
 
 func TestPortableExtendedDecoder(t *testing.T) {
@@ -34,4 +35,14 @@ func TestPortableExtendedDecoder(t *testing.T) {
             }
         })
     }
+
+    t.Run("metadata parity", func(t *testing.T) {
+        a,err:=readEXR(filepath.Join(dir,"metadata_ZIP.exr"),0,0,0,"")
+        if err!=nil { t.Fatal(err) }
+        b,err:=readEXRCore(filepath.Join(dir,"metadata_PIZ.exr"),0,0,0,"")
+        if err!=nil { t.Fatal(err) }
+        if a.Space!="ACEScg" || b.Space!=a.Space || b.ColorSource!=a.ColorSource || !strings.Contains(a.ColorSource,"conflict") {
+            t.Fatal(a.Space,a.ColorSource,b.Space,b.ColorSource)
+        }
+    })
 }

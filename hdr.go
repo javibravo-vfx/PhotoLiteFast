@@ -208,7 +208,7 @@ func decodeRGBE(r io.Reader, limit, mw, mh int) (*linearImage, error) {
 	}
 	format := ""
 	space := "Linear sRGB (assumed)"
-	var tag, primaries string
+	var metadata colorMetadata
 	for i := 0; i < 1024; i++ {
 		s, e := b.ReadString('\n')
 		if e != nil || len(s) > 65536 {
@@ -218,10 +218,8 @@ func decodeRGBE(r io.Reader, limit, mw, mh int) (*linearImage, error) {
 		if s == "" {
 			break
 		}
-		if k, v, ok := strings.Cut(s, "="); ok && colorTagKey(k) {
-			if t := parseColorTag(v); t != "" {
-				tag = t
-			}
+		if k, v, ok := strings.Cut(s, "="); ok {
+			metadata.add(k, v)
 		}
 		if strings.HasPrefix(s, "FORMAT=") {
 			format = strings.TrimPrefix(s, "FORMAT=")
@@ -234,7 +232,7 @@ func decodeRGBE(r io.Reader, limit, mw, mh int) (*linearImage, error) {
 					n, _ := strconv.ParseFloat(v, 32)
 					xy[j] = float32(n)
 				}
-				primaries = identifyPrimaries(xy, "Unknown primaries (linear sRGB assumed)")
+				metadata.primaries = identifyPrimaries(xy, "Unknown primaries (linear sRGB assumed)")
 			}
 		}
 	}
@@ -268,7 +266,7 @@ func decodeRGBE(r io.Reader, limit, mw, mh int) (*linearImage, error) {
 	if e != nil {
 		return nil, e
 	}
-	space, source := resolveColor(tag, primaries, false, space)
+	space, source := metadata.resolve(space)
 	l := &linearImage{ColorSource: source, W: w, H: h, OW: ow, OH: oh, Data: make([]float32, w*h*4), Space: space, Codec: "RGBE", Layers: []string{"RGB"}}
 	scan := make([]byte, minor*4)
 	var literal [128]byte

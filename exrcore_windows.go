@@ -207,28 +207,25 @@ func readEXRCore(path string, limit, mw, mh int, layer string) (*linearImage, er
 			return nil, errors.New("subsampled display channel unsupported")
 		}
 	}
-	var primaries, tag string
+	var metadata colorMetadata
 	space := "ACEScg (assumed)"
 	var chrom [8]float32
 	k, _ := syscall.BytePtrFromString("chromaticities")
 	if coreCall("attr_get_chromaticities", ctx, part, cptr(k), cptr(&chrom)) == nil {
-		primaries = identifyPrimaries(chrom, "Unknown primaries (linear sRGB assumed)")
+		metadata.primaries = identifyPrimaries(chrom, "Unknown primaries (linear sRGB assumed)")
 	}
 	k, _ = syscall.BytePtrFromString("acesImageContainerFlag")
 	var aces int32
-	isACES := coreCall("attr_get_int", ctx, part, cptr(k), cptr(&aces)) == nil && aces == 1
+	metadata.aces = coreCall("attr_get_int", ctx, part, cptr(k), cptr(&aces)) == nil && aces == 1
 	for _, name := range colorKeys {
 		k, _ := syscall.BytePtrFromString(name)
 		var length int32
 		var value uintptr
 		if coreCall("attr_get_string", ctx, part, cptr(k), cptr(&length), cptr(&value)) == nil && length > 0 && length <= 4096 && value != 0 {
-			tag = parseColorTag(string(unsafe.Slice((*byte)(unsafe.Pointer(value)), int(length))))
-			if tag != "" {
-				break
-			}
+			metadata.add(name, string(unsafe.Slice((*byte)(unsafe.Pointer(value)), int(length))))
 		}
 	}
-	space, source := resolveColor(tag, primaries, isACES, space)
+	space, source := metadata.resolve(space)
 	var comp int32
 	coreCall("get_compression", ctx, part, cptr(&comp))
 	codec := fmt.Sprintf("EXR %d", comp)
