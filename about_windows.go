@@ -2,7 +2,15 @@
 
 package main
 
-const appTitle = "Photo Lite Fast 34.0"
+import (
+	_ "embed"
+	"strings"
+)
+
+//go:embed VERSION
+var releaseVersion string
+
+var appTitle = "Photo Lite Fast " + strings.TrimSpace(releaseVersion)
 const authorRepo = "https://github.com/javibravo-vfx/PhotoLiteFast"
 
 // No network access or persistent state unless the user opens the link.

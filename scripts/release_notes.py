@@ -4,7 +4,8 @@ import re
 from pathlib import Path
 
 def notes(source, tag):
-    major = tag.removeprefix("v").split(".")[0]
+    version = tag.removeprefix("v")
+    major = version.removesuffix(".0")
     lines = source.splitlines()
     if not lines or not re.match(r"^V" + re.escape(major) + r"\s+[—–-]", lines[0]):
         raise ValueError(f"No matching changelog entry for {tag}")

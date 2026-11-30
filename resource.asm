@@ -1,11 +1,13 @@
 .section .rsrc,"dr"
 root:
 .long 0,0
-.short 0,0,0,3
+.short 0,0,0,4
 .long 3
 .long (icon_type-root)|0x80000000
 .long 14
 .long (group_type-root)|0x80000000
+.long 16
+.long (version_type-root)|0x80000000
 .long 24
 .long (manifest_type-root)|0x80000000
 icon_type:
@@ -102,6 +104,20 @@ group1_entry:
 .long root@IMGREL + (group1_data-root)
 .long group1_end-group1_data
 .long 0,0
+version_type:
+.long 0,0
+.short 0,0,0,1
+.long 1
+.long (version1_lang-root)|0x80000000
+version1_lang:
+.long 0,0
+.short 0,0,0,1
+.long 1033
+.long version1_entry-root
+version1_entry:
+.long root@IMGREL + (version1_data-root)
+.long version1_end-version1_data
+.long 0,0
 manifest_type:
 .long 0,0
 .short 0,0,0,1
@@ -152,3 +168,8 @@ group1_end:
 manifest1_data:
 .incbin "app.manifest"
 manifest1_end:
+
+.p2align 2
+version1_data:
+.incbin "version_info.bin"
+version1_end:

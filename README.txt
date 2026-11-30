@@ -1,3 +1,9 @@
+V35 — STABLE EXECUTABLE NAME AND WINDOWS VERSION METADATA
+- Use PhotoLiteFast.exe inside the versioned Windows x64 portable ZIP.
+- Add Windows file and product version information, description, developer credit and original filename.
+- Synchronize the executable metadata, manifest, About dialog and release packaging from VERSION.
+- No changes to the viewer, title-bar layout, color management or Review.
+
 V34 — CENTERED FILENAME IN NATIVE TITLE BAR
 - Keep Photo Lite Fast on the left and center the filename and extension.
 - Remove the title flicker caused by displaying the filename at the left first.

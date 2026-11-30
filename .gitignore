@@ -1,3 +1,4 @@
 # binarios compilados (los arma GitHub Actions)
 *.exe
 dist/
+resource.syso

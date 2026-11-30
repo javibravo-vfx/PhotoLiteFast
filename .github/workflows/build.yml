@@ -40,6 +40,8 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -50,11 +52,21 @@ jobs:
       - name: Tests (modelo portable)
         run: go test ./...
 
-      - name: Versión (de la primera línea del README)
+      - name: Read and validate release version
         id: ver
+        shell: bash
         run: |
-          v=$(head -n1 README.txt | grep -oE '[0-9]+' | head -n1)
-          echo "major=${v:-0}" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          v=$(python -c 'from scripts.build_resources import read_version; print(read_version()[0])')
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF_NAME" != "v$v" ]]; then
+            echo "Tag does not match VERSION" >&2
+            exit 1
+          fi
+          python scripts/release_notes.py "v$v"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Generate native Windows resources
+        run: python scripts/build_resources.py
 
       - name: Compilar exe de Windows
         env:
@@ -63,7 +75,7 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w -H windowsgui" -o "dist/PhotoLiteFast${{ steps.ver.outputs.major }}.exe" .
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o "dist/PhotoLiteFast.exe" .
           cp README.txt ACES-LICENSE.txt dist/
 
       - uses: actions/upload-artifact@v4
@@ -74,6 +86,8 @@ jobs:
   extended:
     name: Build and verify Portable Extended
     needs: build
+    env:
+      APP_VERSION: ${{ needs.build.outputs.version }}
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
@@ -106,14 +120,22 @@ jobs:
       - name: Assemble portable package and licenses
         shell: pwsh
         run: |
-          $major = [regex]::Match((Get-Content README.txt -TotalCount 1), '\d+').Value
-          if (-not $major) { throw "Cannot determine version" }
-          $tag = "v$major.0"
-          if ($env:GITHUB_REF.StartsWith("refs/tags/v")) { $tag = $env:GITHUB_REF_NAME }
-          "MAJOR=$major" >> $env:GITHUB_ENV
+          $version = $env:APP_VERSION
+          if ($version -ne (Get-Content VERSION -Raw).Trim()) { throw "Version mismatch" }
+          $tag = "v$version"
           "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
+          $info = (Get-Item dist/PhotoLiteFast.exe).VersionInfo
+          if ($info.FileVersion -ne "$version.0.0" -or
+              $info.ProductVersion -ne $version -or
+              $info.OriginalFilename -ne "PhotoLiteFast.exe" -or
+              $info.CompanyName -ne "Javi Bravo" -or
+              $info.FileDescription -ne "Photo Lite Fast" -or
+              $info.ProductName -ne "Photo Lite Fast") {
+            throw "Windows executable version metadata is missing or incorrect"
+          }
+          $info | Format-List FileVersion, ProductVersion, OriginalFilename, CompanyName, FileDescription, ProductName
           $pack = New-Item -ItemType Directory -Force portable-extended
-          Copy-Item "dist/PhotoLiteFast$major.exe",README.txt,ACES-LICENSE.txt $pack
+          Copy-Item dist/PhotoLiteFast.exe,README.txt,ACES-LICENSE.txt $pack
           $dlls = Get-ChildItem "$env:RUNNER_TEMP/exr-build" -Recurse -File -Filter "*.dll" | Where-Object { $_.Name -match '^(OpenEXRCore|Imath).*\.dll$' -and $_.FullName -match '[/\\]Release[/\\]' }
           $core = @($dlls | Where-Object { $_.Name -like 'OpenEXRCore*' })
           if ($core.Count -lt 1) { throw "OpenEXRCore DLL missing" }
@@ -131,7 +153,7 @@ jobs:
           Copy-Item $imathLicense.FullName "$lic/Imath-LICENSE.txt"
           @"
           Photo Lite Fast Portable Extended
-          Extract ALL files into the same folder, then run PhotoLiteFast$major.exe.
+          Extract ALL files into the same folder, then run PhotoLiteFast.exe.
           No installer. Keep the DLLs alongside the EXE.
           OpenEXRCore 3.5.2 built from official source commit 69b2604fc76e370615438bdc8d2cd95b9349c12e:
           https://github.com/AcademySoftwareFoundation/openexr/tree/v3.5.2
