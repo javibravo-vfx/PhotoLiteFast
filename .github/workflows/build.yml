@@ -152,7 +152,58 @@ jobs:
           $env:PHOTO_EXR_EXTENDED_FIXTURES = (Resolve-Path tests/extended-fixtures).Path
           go test -c -o portable-extended/smoke-test.exe .
           if ($LASTEXITCODE -ne 0) { throw "Smoke test compilation failed" }
-          & ./portable-extended/smoke-test.exe -test.v -test.run '^TestPortableExtendedDecoder$'
+          & ./portable-extended/smoke-test.exe '-test.v' '-test.run=^TestPortableExtendedDecoder
+          if ($LASTEXITCODE -ne 0) { throw "Extended decoder smoke test failed" }
+          Remove-Item portable-extended/smoke-test.exe
+
+      - name: Create Extended ZIP
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ($env:GITHUB_REF -eq 'refs/heads/main' -or $env:GITHUB_REF.StartsWith('refs/tags/v')) {
+            gh release download $env:RELEASE_TAG --pattern "PhotoLiteFast$($env:MAJOR).exe" --dir portable-extended --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Standalone release executable missing" }
+          }
+          Compress-Archive -Path portable-extended/* -DestinationPath "PhotoLiteFast$($env:MAJOR)_Extended.zip" -CompressionLevel Optimal -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhotoLiteFast-Portable-Extended
+          path: PhotoLiteFast*_Extended.zip
+
+      - name: Publish Portable Extended
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $asset = "PhotoLiteFast$($env:MAJOR)_Extended.zip"
+          $existing = gh release view $env:RELEASE_TAG --json assets --jq '.assets[].name'
+          if ($LASTEXITCODE -ne 0) { throw "Release lookup failed" }
+          if ($existing -notcontains $asset) {
+            gh release upload $env:RELEASE_TAG $asset
+            if ($LASTEXITCODE -ne 0) { throw "Extended upload failed" }
+          }
+          $notes = gh release view $env:RELEASE_TAG --json body --jq '.body'
+          if ($LASTEXITCODE -ne 0) { throw "Release notes lookup failed" }
+          if (($notes -join "\n") -notmatch 'Portable Extended \(recommended\)') {
+            @"
+          ## Windows x64 — Portable, no installation
+
+          **Portable Extended (recommended):** [$asset](https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:RELEASE_TAG/$asset)
+          Extract the entire ZIP into one folder and run the EXE. Keep the DLLs next to it. Includes OpenEXRCore for additional EXR compressions, including PIZ, DWAA and DWAB.
+
+          **Portable Standalone:** PhotoLiteFast$($env:MAJOR).exe alone. Some EXR compressions require the Extended package.
+
+          Both distributions use the same executable. RAW support depends on WIC or embedded previews. ACES controls are not a complete OCIO implementation.
+
+          $($notes -join "\n")
+          "@ | Set-Content portable-release-notes.md -Encoding UTF8
+            gh release edit $env:RELEASE_TAG --title "Photo Lite Fast $($env:MAJOR).0 — Portable" --notes-file portable-release-notes.md
+            if ($LASTEXITCODE -ne 0) { throw "Release notes update failed" }
+          }
+
           if ($LASTEXITCODE -ne 0) { throw "Extended decoder smoke test failed" }
           Remove-Item portable-extended/smoke-test.exe
 
