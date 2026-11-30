@@ -1,8 +1,16 @@
-# Photo Lite Fast 25.0
+# Photo Lite Fast 25.0 — Portable
 
 **by Javi Bravo** — visor de imágenes portable para Windows 10/11 x64 con herramientas de review para VFX.
 
-[Descargar la última versión](https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest)
+## Descargas — Windows 10/11 x64
+
+**Portable Extended (recomendada para VFX):** ZIP con el EXE y las bibliotecas OpenEXRCore. Descomprimir todo en una carpeta y ejecutar el EXE. No requiere instalación. No separar el EXE de las DLL. Incluye soporte experimental para EXR PIZ, PXR24, B44/B44A, DWAA/DWAB y otros formatos compatibles con el backend.
+
+**Portable Standalone:** EXE único, sin DLL adicionales. Abre imágenes comunes, HDR y EXR sin compresión, RLE, ZIPS y ZIP. No incluye el backend EXR extendido.
+
+[Ver descargas de la última release](https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest)
+
+Ambas variantes usan el mismo visor. Los RAW dependen de los códecs de Windows o de la preview embebida; no se garantiza el revelado completo de cámara. El estado de ventana se guarda junto al EXE; no hay instalador ni caché persistente de imágenes.
 
 - Navegación rápida por carpetas, caché en RAM, zoom y pan con Direct2D y WIC.
 - JPEG, PNG, TIFF y otros formatos compatibles con WIC; EXR y Radiance HDR con controles de color, canales y AOVs. Extended añade DLLs de OpenEXRCore para compresiones adicionales (experimentales). RAW de cámara mediante WIC o preview embebida; no revelado completo LibRaw.
