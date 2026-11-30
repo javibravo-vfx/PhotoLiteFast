@@ -10,12 +10,17 @@ func TestViewerFilenameLayout(t *testing.T) {
 	for w:=690;w<=3840;w++ {
 		for _,hdr:=range []bool{false,true} {
 			l:=makeViewerLayout(w,hdr,false)
-			b:=l.filename
-			if 2*b.x+b.w!=w || b.w<=0 || b.y<0 || b.y+b.h>l.topH {
+			shifted:=withWindowCaption(l,23)
+			b:=centeredCaptionBox(w,23,120,150)
+			if 2*b.x+b.w!=w || b.w<=0 || b.h!=23 {
 				t.Fatalf("not centered: %d %v %#v",w,hdr,b)
 			}
+			if shifted.topH!=l.topH+23 || shifted.open.y!=l.open.y+23 || shifted.bottomH!=l.bottomH {
+				t.Fatal("caption displaced other chrome")
+			}
+			if withWindowCaption(l,0)!=l { t.Fatal("native fallback changed geometry") }
 			if !hdr && l.topH!=44 { t.Fatal("SDR toolbar grew") }
-			if hdr && b.h!=22 { t.Fatal("HDR title row height") }
+			if hdr && l.topH!=44 && l.topH!=76 { t.Fatal("HDR toolbar grew") }
 		}
 	}
 }

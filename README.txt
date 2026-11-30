@@ -1,3 +1,10 @@
+V28 — CENTERED WINDOW TITLE
+- Filename and extension centered in the Windows title bar, not the viewer
+  toolbar. Restores v26 toolbar heights. Uses native DWM caption buttons,
+  preserves resizing and caption drag, and hides caption in fullscreen.
+  If DWM is unavailable, the standard Windows caption is retained.
+- No changes to color processing, decoding or Review.
+
 V27 — CENTERED FILENAME
 - Centered image filename including extension, in the existing SDR toolbar
   and a compact 22 DIP HDR title row. Long names use middle ellipsis to

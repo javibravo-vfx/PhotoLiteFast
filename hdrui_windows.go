@@ -4,13 +4,13 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 	"unsafe"
 )
 
 func viewerGeometry() viewerLayout {
-	return makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "")
+	v := makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "")
+	return withWindowCaption(v, captionDIP())
 }
 func chromeTopHeight() int    { return S(viewerGeometry().topH) }
 func chromeBottomHeight() int { return S(viewerGeometry().bottomH) }
@@ -71,16 +71,13 @@ func hdrValue(k colorLook, i int) int {
 	}
 }
 func drawHDRTop(dc uintptr) {
-	v := viewerGeometry()
-	l := v.hdrLayout
+	l := hdrGeometry()
 	p := hdrImage()
 	enabled := current != ""
 	hdr := isHDR(current)
 	fill(dc, R(0, 0, width, chromeTopHeight()), rgb(27, 27, 29))
 	fill(dc, R(0, chromeTopHeight()-1, width, 1), lineColor)
-	if enabled {
-		drawViewerFilename(dc, v.filename)
-	}
+	drawWindowCaption(dc)
 	hdrButton(dc, l.open, "open", "open", "", "Open (Ctrl+O)", true)
 	channel := look.Channel
 	if !hdr {
@@ -488,19 +485,3 @@ func drawPixelRow(dc uintptr) {
 	text(dc, hdrRect(hdrBox{x + w - statusW, y, statusW, 26}), state, c, smallFont, 1)
 }
 
-func drawViewerFilename(dc uintptr, b hdrBox) {
-	r := hdrRect(b)
-	// Use the normal compact UI font and GDI's real text measurements.
-	// No extra fonts, bitmap caches or changes to the image canvas.
-	name := filepath.Base(current)
-	call(gdi, "SelectObject", dc, font)
-	measure := func(s string) int {
-		m := R(0, 0, 0, 0)
-		call(user, "DrawTextW", dc, u(s), n(-1), ptr(&m), 0x400|0x20|0x800)
-		return m.w()
-	}
-	label := fitViewerFilename(name, r.w()-S(8), measure)
-	text(dc, r, label, fg, font, 1)
-	// Existing hover-help mechanism exposes the full untruncated name.
-	buttons = append(buttons, hit{r, "viewerfilename", name, true})
-}
