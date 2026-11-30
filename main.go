@@ -878,7 +878,7 @@ func showPath(path string) {
 		displayed = current
 		touch(req(current, false))
 	}
-	call(user, "SetWindowTextW", hwnd, u(filepath.Base(current)+" — Photo Lite Fast"))
+	updateNativeFilenameTitle()
 	if wasEmpty || wasHDR != isHDR(current) {
 		resizeCanvas()
 	}
@@ -1845,6 +1845,9 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		finishInline(true)
 		width = int(l & 65535)
 		height = int(l >> 16 & 65535)
+		if w != 1 { // SIZE_MINIMIZED has no visible caption.
+			updateNativeFilenameTitle()
+		}
 		resizeCanvas()
 		queueWindowState(h)
 		return 0
@@ -1861,6 +1864,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		if !windowRestoring {
 			call(user, "SetWindowPos", h, 0, n(int(r.L)), n(int(r.T)), n(r.w()), n(r.h()), 4|0x10)
 		}
+		updateNativeFilenameTitle()
 		resizeCanvas()
 		queueWindowState(h)
 		return 0

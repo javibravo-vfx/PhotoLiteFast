@@ -1,10 +1,10 @@
-# Photo Lite Fast 31.0 — Portable
+# Photo Lite Fast 32.0 — Portable
 
 **by Javi Bravo** — visor de imágenes portable para Windows 10/11 x64 con herramientas de review para VFX.
 
 ## Descargar — Windows 10/11 x64
 
-**[Photo Lite Fast 31.0 — Portable ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v31.0/PhotoLiteFast_31.0_Windows_x64_Portable.zip)**
+**[Photo Lite Fast 32.0 — Portable ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v32.0/PhotoLiteFast_32.0_Windows_x64_Portable.zip)**
 
 Descomprimí el ZIP completo en una carpeta y ejecutá el EXE. No requiere instalación. Todas las DLL necesarias para el soporte EXR extendido y sus licencias están incluidas.
 
@@ -15,6 +15,7 @@ Descomprimí el ZIP completo en una carpeta y ejecutá el EXE. No requiere insta
 - Review vectorial: pincel, flechas curvas, texto editable, marcadores numerados, goma, selección múltiple y exportaciones PNG/JPG/JPG 4K. Las notas editables se guardan en `imagen.ext.review.json` al guardar; no se modifica la imagen original.
 - Portable, sin instalación ni caché persistente de imágenes. Recuerda la ventana en un pequeño JSON junto al ejecutable.
 - Integración con [VFX Explorer](https://github.com/javibravo-vfx/VFX-Explorer): coloca el EXE y sus DLL junto al explorador.
+- V32: aproximación de centrado del nombre en el título nativo sin modificar el marco de Windows.
 - V31: restaura la barra de título nativa y el comportamiento de foco de v25/v26. Conserva las mejoras de color de v26.
 - V26: automatic format-aware color display (EXR: ACES Rec.709; HDR: sRGB), deterministic pixel color metadata and separate EXR/HDR manual overrides.
 - V25: About en el menú contextual con crédito y enlace a este repositorio.
@@ -25,7 +26,7 @@ Consulta [README.txt](README.txt) para atajos, changelog y limitaciones. La gest
 
 ```sh
 go test ./...
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast31.exe .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast32.exe .
 ```
 
 GitHub Actions compila el EXE, construye OpenEXRCore 3.5.2 desde el código oficial, verifica los decodificadores en Windows y publica únicamente el ZIP portable completo. El ZIP incluye las licencias de las dependencias.

@@ -1,3 +1,8 @@
+V32 — NATIVE FILENAME TITLE ALIGNMENT
+- Approximate filename centering using measured spacing in the native title string.
+- No custom caption drawing, window styles, color or focus changes.
+- Fall back to the unpadded filename if metrics are unavailable or space is insufficient.
+
 V31 — RESTORE NATIVE WINDOW CHROME
 - Restore v25/v26 native dark title bar, focus behavior, caption buttons,
   resizing and fullscreen geometry. Remove the custom caption.
