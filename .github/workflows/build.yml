@@ -44,55 +44,9 @@ jobs:
           name: PhotoLiteFast-win64
           path: dist/
 
-  normalize-release:
-    name: Simplify existing v25 release
-    runs-on: ubuntu-latest
-    steps:
-      - name: Rename verified portable archive and remove redundant downloads
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          tag=v25.0
-          old=PhotoLiteFast25_Extended.zip
-          new=PhotoLiteFast_25.0_Windows_x64_Portable.zip
-          digest=sha256:c36fdefe045ade945b38cd1766f648928be988d8c3d8862863f7a85548ec6110
-          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")
-          old_id=$(jq -r --arg n "$old" '.assets[] | select(.name == $n) | .id' <<< "$release")
-          new_id=$(jq -r --arg n "$new" '.assets[] | select(.name == $n) | .id' <<< "$release")
-          if [[ -z "$new_id" ]]; then
-            [[ -n "$old_id" ]] || { echo "Original verified ZIP missing"; exit 1; }
-            old_digest=$(jq -r --arg n "$old" '.assets[] | select(.name == $n) | .digest' <<< "$release")
-            [[ "$old_digest" == "$digest" ]] || { echo "Original ZIP digest mismatch"; exit 1; }
-            gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/assets/$old_id" -f name="$new" >/dev/null
-          fi
-          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag")
-          new_digest=$(jq -r --arg n "$new" '.assets[] | select(.name == $n) | .digest' <<< "$release")
-          [[ "$new_digest" == "$digest" ]] || { echo "Renamed ZIP digest mismatch"; exit 1; }
-          cat > release-notes.md <<'EOF'
-          ## Download — Windows 10/11 x64
-
-          **[Photo Lite Fast 25.0 — Portable ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v25.0/PhotoLiteFast_25.0_Windows_x64_Portable.zip)**
-
-          Extract the ZIP and run the EXE. No installation required. All required EXR libraries and licenses are included.
-
-          Fast image viewer with HDR/EXR support and VFX review tools.
-
-          *by Javi Bravo*
-          EOF
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "Photo Lite Fast 25.0 — Windows x64 Portable" --notes-file release-notes.md
-          for name in "$old" PhotoLiteFast25.exe PhotoLiteFast25_codigo.zip README.txt ACES-LICENSE.txt; do
-            id=$(jq -r --arg n "$name" '.assets[] | select(.name == $n) | .id' <<< "$release")
-            if [[ -n "$id" ]]; then
-              gh api --method DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
-            fi
-          done
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" --jq '.assets[].name'
-
   extended:
     name: Build and verify Portable Extended
-    needs: [build, normalize-release]
+    needs: build
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
