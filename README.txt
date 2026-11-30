@@ -1,3 +1,8 @@
+V29 — NATIVE CAPTION BUTTON CLIPPING FIX
+- Preserve DWM caption-button composition in the extended title bar.
+- Account for the restored resize-frame inset without adding toolbar height.
+- No changes to image rendering, color, review or other controls.
+
 V28 — CENTERED WINDOW TITLE
 - Filename and extension centered in the Windows title bar, not the viewer
   toolbar. Restores v26 toolbar heights. Uses native DWM caption buttons,

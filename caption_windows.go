@@ -10,19 +10,29 @@ import (
 
 var captionDWM = syscall.NewLazyDLL("dwmapi.dll")
 var customCaption bool
+var lastCaptionMargin int32 = -1
 
 // The row replaces the standard non-client caption rather than consuming
 // more image space. Retain the native resize frame and DWM caption buttons.
+func captionMetric(index int, fallback int) int {
+	d := max(96, dpi)
+	p := user.NewProc("GetSystemMetricsForDpi")
+	if p.Find() == nil {
+		v, _, _ := p.Call(uintptr(index), uintptr(d))
+		if int(v) > 0 { return (int(v)*96+d/2)/d }
+	}
+	return fallback
+}
+
 func captionDIP() int {
 	if !customCaption || fullscreen { return 0 }
-	// SM_CYCAPTION (4), expressed in current monitor DIP.
-	d:=max(96,dpi)
-	p:=user.NewProc("GetSystemMetricsForDpi")
-	if p.Find()==nil {
-		v,_,_:=p.Call(4,uintptr(d))
-		if int(v)>0 { return max(20,(int(v)*96+d/2)/d) }
+	h := max(20, captionMetric(4, 23))
+	// A restored window extends the client to the top edge, including
+	// the original resize-frame inset. Keep the toolbar at its old height.
+	if hwnd != 0 && call(user, "IsZoomed", hwnd) == 0 {
+		h += captionMetric(33, 4) + captionMetric(92, 4)
 	}
-	return 23
+	return h
 }
 
 func captionPixels() int { return S(captionDIP()) }
@@ -33,7 +43,10 @@ func extendCaption(h uintptr, enable bool) bool {
 		// Use the same height for the DWM extension and client title.
 		m.Top=int32(captionPixels())
 	}
-	return int32(call(captionDWM,"DwmExtendFrameIntoClientArea",h,ptr(&m))) >= 0
+	if m.Top == lastCaptionMargin { return true }
+	ok := int32(call(captionDWM,"DwmExtendFrameIntoClientArea",h,ptr(&m))) >= 0
+	if ok { lastCaptionMargin = m.Top }
+	return ok
 }
 
 func initWindowCaption(h uintptr) {
@@ -61,7 +74,14 @@ func calcWindowCaption(h,m,w,l uintptr) uintptr {
 	r:=(*rect)(unsafe.Pointer(l))
 	top:=r.T
 	call(user,"DefWindowProcW",h,m,w,l)
-	r.T=int32(max(int(top),int(r.T)-captionPixels()))
+	if call(user, "IsZoomed", h) != 0 {
+		// The maximized resize frame lies outside the monitor work area.
+		r.T = int32(max(int(top), int(r.T)-captionPixels()))
+	} else {
+		// Leave no opaque non-client strip across the native buttons.
+		// DWM composes the top edge over the extended client.
+		r.T = top
+	}
 	return 0
 }
 
@@ -107,6 +127,10 @@ func drawWindowCaption(dc uintptr) {
 		call(user,"ScreenToClient",hwnd,ptr(&p))
 		if p.X>0 && int(p.X)<width { right=max(right,width-int(p.X)+S(8)) }
 	}
+	// A black GDI background in the extended frame has zero alpha for
+	// DWM composition. The native caption buttons must not be covered by
+	// the opaque toolbar bitmap.
+	fill(dc, R(max(0,width-right),0,min(width,right),h), rgb(0,0,0))
 	ico:=call(user,"SendMessageW",hwnd,0x7f,0,0)
 	if ico==0 { ico=call(user,"LoadIconW",instance,1) }
 	if ico!=0 {

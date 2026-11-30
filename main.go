@@ -1848,6 +1848,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		finishInline(true)
 		width = int(l & 65535)
 		height = int(l >> 16 & 65535)
+		refreshWindowCaption(h)
 		resizeCanvas()
 		queueWindowState(h)
 		return 0
