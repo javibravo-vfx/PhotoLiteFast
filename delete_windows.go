@@ -25,10 +25,12 @@ var deleteRunning, closeAfterDelete bool
 type deleteRequest struct {
 	path string
 	info os.FileInfo
+	network bool
 }
 type deleteResult struct {
 	path    string
 	outcome recycleOutcome
+	network bool
 }
 
 func deleteImage() {
@@ -49,6 +51,24 @@ func deleteImage() {
 	if p := currentPixels(); p != nil {
 		job.info = p.info
 	}
+	job.network = isNetworkDeletePath(path)
+	if job.network {
+		// Confirm before queuing a permanent operation. The default is No.
+		// Never infer consent from a failed local recycle operation.
+		if job.info == nil {
+			setCopyStatus("Wait for the current image to load", true)
+			return
+		}
+		message := "Are you sure you want to permanently delete this file?\n\n" + path +
+			"\n\nNetwork files cannot normally be moved to the Windows Recycle Bin." +
+			"\nThe matching review JSON, if present, will also be deleted."
+		if call(user, "MessageBoxW", hwnd, u(message), u("Delete File"), 0x4|0x30|0x100) != 6 {
+			return
+		}
+		if !strings.EqualFold(current, path) || pendingDeletes[docKey(path)] || closeAfterDelete {
+			return
+		}
+	}
 	k := docKey(path)
 	pendingDeletes[k] = true
 	if folderScanPending {
@@ -56,7 +76,19 @@ func deleteImage() {
 		scanAnchor = path
 	}
 	deleteQueue = append(deleteQueue, job)
-	// Immediately remove the item from the UI. Never decode or copy pixels here.
+	if job.network {
+		// Keep the current image visible until deletion is verified.
+		setCopyStatus("Deleting network file…", false)
+		startNextDelete()
+		return
+	}
+	advanceDeletedImage(path)
+	setCopyStatus("Moving to Recycle Bin…", false)
+	startNextDelete()
+}
+
+// Preserve the existing instant local delete behavior.
+func advanceDeletedImage(path string) {
 	for q := range cache {
 		if q.path == path {
 			remove(q)
@@ -84,8 +116,7 @@ func deleteImage() {
 	} else {
 		clearImageView()
 	}
-	setCopyStatus("Moving to Recycle Bin…", false)
-	startNextDelete()
+	redraw()
 }
 
 // Serialize native recycle calls; the COM progress sink is shared. If WIC is
@@ -104,8 +135,13 @@ func startNextDelete() {
 	deleteRunning = true
 	h := hwnd
 	go func() {
-		out := recyclePair(job.path, job.info, func(path string) bool { return recycleOnly(path, h) })
-		results <- result{deletion: &deleteResult{job.path, out}}
+		var out recycleOutcome
+		if job.network {
+			out = permanentDeletePair(job.path, job.info, deleteNetworkFile)
+		} else {
+			out = recyclePair(job.path, job.info, func(path string) bool { return recycleOnly(path, h) })
+		}
+		results <- result{deletion: &deleteResult{path: job.path, outcome: out, network: job.network}}
 		call(user, "PostMessageW", h, doneMsg, 0, 0)
 	}()
 }
@@ -115,6 +151,26 @@ func receiveDeletion(r *deleteResult) {
 	k := docKey(r.path)
 	delete(pendingDeletes, k)
 	if r.outcome.imageGone {
+		if r.network {
+			if folderScanPending && strings.EqualFold(folderDir, filepath.Dir(r.path)) {
+				scanExcluded[k] = true
+			}
+			if strings.EqualFold(current, r.path) {
+				advanceDeletedImage(r.path)
+			} else {
+				// The user navigated elsewhere during the background delete.
+				for q := range cache {
+					if q.path == r.path { remove(q) }
+				}
+				if strings.EqualFold(folderDir, filepath.Dir(r.path)) {
+					files, _ = afterDelete(files, r.path)
+					index = -1
+					for i, p := range files {
+						if strings.EqualFold(p, current) { index = i; break }
+					}
+				}
+			}
+		}
 		delete(reviewDocs, k)
 		delete(reviewPaths, k)
 	} else {
@@ -148,8 +204,15 @@ func receiveDeletion(r *deleteResult) {
 	if r.outcome.message != "" {
 		closeAfterDelete = false
 		setCopyStatus(r.outcome.message, true)
-	} else if len(pendingDeletes) == 0 && copyStatus == "Moving to Recycle Bin…" {
-		setCopyStatus("Moved to Recycle Bin", true)
+		if r.network {
+			call(user, "MessageBoxW", hwnd, u(r.outcome.message + "\n\n" + r.path), u("Delete File"), 0x30)
+		}
+	} else if len(pendingDeletes) == 0 {
+		if r.network {
+			setCopyStatus("Network file deleted", true)
+		} else if copyStatus == "Moving to Recycle Bin…" {
+			setCopyStatus("Moved to Recycle Bin", true)
+		}
 	}
 	startNextDelete()
 	if len(pendingDeletes) == 0 && closeAfterDelete {

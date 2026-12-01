@@ -2,7 +2,7 @@ name: Build Windows
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/network-delete]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -98,6 +98,41 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Verify network delete on Windows
+        if: github.ref == 'refs/heads/fix/network-delete'
+        shell: pwsh
+        run: |
+          go test -run 'Test(NetworkDeletePath|PermanentDelete)' -v .
+          if ($LASTEXITCODE -ne 0) { throw "Delete unit tests failed" }
+          $share = "PLFDelete$([Guid]::NewGuid().ToString('N').Substring(0,8))"
+          $root = Join-Path $env:RUNNER_TEMP $share
+          $mapped = $false
+          $created = $false
+          try {
+            try {
+              New-Item -ItemType Directory -Force $root | Out-Null
+              $letter = @('Z','Y','X','W','V','U') | Where-Object { $_ -notin (Get-PSDrive -PSProvider FileSystem).Name } | Select-Object -First 1
+              if (-not $letter) { throw "No free drive letter" }
+              New-SmbShare -Name $share -Path $root -FullAccess "$env:USERDOMAIN\$env:USERNAME" -ErrorAction Stop | Out-Null
+              $created = $true
+              & net.exe use "${letter}:" "\\$env:COMPUTERNAME\$share" /persistent:no
+              if ($LASTEXITCODE -ne 0) { throw "SMB mapping failed" }
+              $mapped = $true
+              $env:PHOTO_TEST_NETWORK_ROOT = "${letter}:\"
+              if (-not (Test-Path $env:PHOTO_TEST_NETWORK_ROOT)) { throw "Mapped drive unavailable" }
+            } catch {
+              Write-Warning "Actual SMB fixture unavailable: $_"
+              Remove-Item Env:PHOTO_TEST_NETWORK_ROOT -ErrorAction SilentlyContinue
+            }
+            go test -run TestNativeNetworkDelete -v .
+            if ($LASTEXITCODE -ne 0) { throw "Native SMB delete test failed" }
+          } finally {
+            Remove-Item Env:PHOTO_TEST_NETWORK_ROOT -ErrorAction SilentlyContinue
+            if ($mapped) { & net.exe use "${letter}:" /delete /y | Out-Null }
+            if ($created) { Remove-SmbShare -Name $share -Force -ErrorAction SilentlyContinue }
+            Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
+          }
 
       - name: Build official OpenEXRCore 3.5.2
         shell: pwsh
