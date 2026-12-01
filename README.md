@@ -1,31 +1,102 @@
-# Photo Lite Fast — Portable
+<div align="center">
+  <img src="icon256.png" width="96" alt="Photo Lite Fast logo">
+  <h1>Photo Lite Fast</h1>
+  <p><strong>A fast, native image viewer with VFX review tools for Windows.</strong></p>
+  <p>Browse. Inspect. Annotate. Share.</p>
+  <a href="https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest"><img src="https://img.shields.io/github/v/release/javibravo-vfx/PhotoLiteFast?style=flat-square&color=00a9c7&label=Download" alt="Download latest release"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=flat-square" alt="Windows 10/11 x64">
+  <img src="https://img.shields.io/badge/Portable-No%20installation-555555?style=flat-square" alt="Portable">
+  <a href="https://github.com/javibravo-vfx/PhotoLiteFast/actions/workflows/build.yml"><img src="https://github.com/javibravo-vfx/PhotoLiteFast/actions/workflows/build.yml/badge.svg" alt="Build Windows"></a>
+  <p><strong><a href="https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest">Download for Windows</a></strong> · <a href="#review-mode">Review Mode</a> · <a href="#hdr--exr">HDR &amp; EXR</a> · <a href="#keyboard-shortcuts">Shortcuts</a></p>
+</div>
 
-**by Javi Bravo** — visor de imágenes portable para Windows 10/11 x64 con herramientas de review para VFX.
+---
 
-## Descargar — Windows 10/11 x64
+Photo Lite Fast is a lightweight, portable viewer built for everyday image browsing and visual effects workflows. It combines native Windows rendering, floating-point image inspection and editable on-image annotations in a compact application.
 
-**[Download latest release — Portable ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest)**
+<!-- screenshot-gallery:start -->
+<!-- screenshot-gallery:end -->
 
-Descomprimí el ZIP completo en una carpeta y ejecutá `PhotoLiteFast.exe`. No requiere instalación. Todas las DLL necesarias para el soporte EXR extendido y sus licencias están incluidas.
+## Download
 
-[Última versión y código fuente](https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest)
+**[Latest release — Windows 10/11 x64 Portable](https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest)**
 
-- Navegación rápida por carpetas, caché en RAM, zoom y pan con Direct2D y WIC.
-- JPEG, PNG, TIFF y otros formatos compatibles con WIC; EXR y Radiance HDR con controles de color, canales y AOVs. Incluye OpenEXRCore para compresiones adicionales (experimentales), como PIZ, DWAA, DWAB, PXR24 y B44/B44A. RAW de cámara mediante WIC o preview embebida; no revelado completo LibRaw.
-- Review vectorial: pincel, flechas curvas, texto editable, marcadores numerados, goma, selección múltiple y exportaciones PNG/JPG/JPG 4K. Las notas editables se guardan en `imagen.ext.review.json` al guardar; no se modifica la imagen original.
-- Portable, sin instalación ni caché persistente de imágenes. Recuerda la ventana en un pequeño JSON junto al ejecutable.
-- Integración con [VFX Explorer](https://github.com/javibravo-vfx/VFX-Explorer): coloca el EXE y sus DLL junto al explorador.
-- V35: stable executable filename and synchronized Windows file/product version metadata.
-- V34: centered filename and extension in the native title bar; fixed application name on the left and no title flicker or polling.
-- V33: improve native title centering with non-whitespace blank padding and geometry/font fallbacks.
-- V32: aproximación de centrado del nombre en el título nativo sin modificar el marco de Windows.
-- V31: restaura la barra de título nativa y el comportamiento de foco de v25/v26. Conserva las mejoras de color de v26.
-- V26: automatic format-aware color display (EXR: ACES Rec.709; HDR: sRGB), deterministic pixel color metadata and separate EXR/HDR manual overrides.
-- V25: About en el menú contextual con crédito y enlace a este repositorio.
+1. Download `PhotoLiteFast_<version>_Windows_x64_Portable.zip` from the release assets.
+2. Extract the entire ZIP into a folder.
+3. Run `PhotoLiteFast.exe`.
 
-Consulta [README.txt](README.txt) para atajos, changelog y limitaciones. La gestión de color ACES 1.x no sustituye una configuración OCIO completa. La validación visual y el rendimiento en Windows siguen pendientes.
+No installer required. Keep the OpenEXR DLLs alongside the executable. To update, extract the new release into your application folder. The executable filename stays the same across versions.
 
-## Compilar
+## Image viewer
+
+- Fast folder navigation with cached previews, WIC decoding and native Direct2D/DirectWrite rendering.
+- Mouse-centered zoom, smooth pan, Fit, Fill, 1:1 and fullscreen.
+- RGB, R, G, B and Alpha channel inspection, image metadata and pixel readout.
+- Open images with drag & drop, Ctrl+O, or by passing a file path from an external file manager.
+- Remembers window placement and monitor in a small portable JSON file next to the executable.
+
+## HDR & EXR
+
+Designed for inspecting linear images without leaving the viewer.
+
+| Feature | Details |
+| :--- | :--- |
+| **OpenEXR & Radiance HDR** | Floating-point images, AOV/layer selection and pixel inspection |
+| **Color management** | ACES Rec.709 and sRGB display transforms; ACEScg, ACES2065-1 and Linear sRGB inputs |
+| **Exposure, gamma, saturation** | Interactive controls for HDR/EXR |
+| **Automatic color detection** | Format-aware defaults, chromaticities and recognized metadata; manual overrides |
+| **Extended EXR decoding** | Bundled OpenEXRCore 3.5.2, including experimental support for PIZ, DWAA, DWAB, PXR24, B44 and B44A |
+
+The built-in ACES 1.x transforms are not a full OCIO configuration or a replacement for a color-managed compositing application.
+
+## Review Mode
+
+Press **M** or click **Review** to turn any open frame into an editable review canvas.
+
+- Draw smooth freehand strokes, lines, rectangles, ellipses and three-point curved arrows.
+- Add editable text and numbered markers; customize colors, stroke width, font, marker style and arrowheads.
+- Select, move, resize and edit annotations individually or as a group, with undo and redo.
+- Save notes beside each image as `image.ext.review.json`. Reopen them later or toggle their visibility with Shift+M.
+- Copy an annotated frame or export PNG, JPG or JPG limited to 3840 × 2160. The original image is never modified.
+
+Great for comp notes, paint fixes, cleanup, tracking feedback and frame-by-frame review. Annotation exports are 8-bit review images, not floating-point VFX interchange files.
+
+## Supported formats
+
+| Format | Support |
+| :--- | :--- |
+| JPEG, PNG, TIFF, BMP and other WIC formats | Standard image viewing; additional formats depend on Windows codecs |
+| EXR, HDR | Floating-point viewing, color controls and channels/AOVs where supported |
+| Camera RAW, including DNG | WIC decoding or embedded previews; not a full RAW development engine |
+| Animated / multi-page files | First frame or page |
+
+## Keyboard shortcuts
+
+| Viewer | Review Mode |
+| :--- | :--- |
+| **Ctrl+O** — Open image | **M** — Enter/exit Review |
+| **← / →** — Previous/next image | **V** — Selection |
+| **Home / End** — First/last image | **B** — Freehand brush |
+| **Mouse wheel** — Zoom at cursor | **A / L** — Arrow / line |
+| **F / H** — Fit / no upscaling | **R / O** — Rectangle / ellipse |
+| **1** — Toggle 1:1 | **T / N** — Text / numbered marker |
+| **F11** — Fullscreen | **X** — Eraser |
+| **R / G / B / A** — Solo channel | **Ctrl+Z / Ctrl+Y** — Undo / redo |
+| **C** — RGB | **Ctrl+S** — Save editable review |
+| **Ctrl+C** — Copy clean image | **Ctrl+E** — Export review |
+
+See [the complete manual and changelog](README.txt) for all controls, format limitations and version history.
+
+## Built for VFX workflows
+
+Use Photo Lite Fast as a companion to [VFX Explorer](https://github.com/javibravo-vfx/VFX-Explorer) or launch it from XYplorer and other file managers. The executable accepts an image path as an argument.
+
+Native Windows application written in Go. No Electron, bundled browser or installer. The portable package includes OpenEXRCore and the applicable third-party licenses.
+
+<details>
+<summary><strong>Build from source</strong></summary>
+
+Requires Go 1.23+, Python 3 and Clang with Windows x64 target support.
 
 ```sh
 go test ./...
@@ -33,4 +104,13 @@ python scripts/build_resources.py
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast.exe .
 ```
 
-`VERSION` es la fuente de versión. La generación de recursos requiere Python 3 y Clang con soporte de Windows x64. Ejecutá el generador antes de compilar el EXE. GitHub Actions compila el EXE, construye OpenEXRCore 3.5.2 desde el código oficial, verifica los decodificadores en Windows y publica únicamente el ZIP portable completo. El ZIP incluye las licencias de las dependencias.
+`VERSION` is the source of the application version. [GitHub Actions](.github/workflows/build.yml) builds the Windows executable and OpenEXRCore from its pinned official source, validates decoding and packages the portable release.
+
+</details>
+
+---
+
+<div align="center">
+  <strong>Photo Lite Fast</strong> · by Javi Bravo<br>
+  <a href="https://github.com/javibravo-vfx/PhotoLiteFast/releases">Releases &amp; changelog</a> · <a href="https://github.com/javibravo-vfx/PhotoLiteFast/issues">Issues</a> · <a href="https://github.com/javibravo-vfx/VFX-Explorer">VFX Explorer</a>
+</div>
