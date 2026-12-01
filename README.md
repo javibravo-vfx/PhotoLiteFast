@@ -15,6 +15,25 @@
 Photo Lite Fast is a lightweight, portable viewer built for everyday image browsing and visual effects workflows. It combines native Windows rendering, floating-point image inspection and editable on-image annotations in a compact application.
 
 <!-- screenshot-gallery:start -->
+
+![Photo Lite Fast — native image viewer](docs/screenshots/viewer.jpg)
+
+<details open>
+<summary><strong>Review Mode — editable annotations</strong></summary>
+
+![Photo Lite Fast — Review Mode with curved arrows, numbered notes and text](docs/screenshots/review-mode.jpg)
+
+</details>
+
+<details open>
+<summary><strong>HDR &amp; EXR — floating-point image controls</strong></summary>
+
+![Photo Lite Fast — EXR viewer with exposure and color controls](docs/screenshots/hdr-exr.jpg)
+
+</details>
+
+<sub>Actual Windows application screenshots using an original procedural demo scene.</sub>
+
 <!-- screenshot-gallery:end -->
 
 ## Download
