@@ -21,3 +21,16 @@ func TestAfterDelete(t *testing.T) {
 		t.Fatal(got, i)
 	}
 }
+
+func TestAvailableDeleteIndex(t *testing.T) {
+	paths := []string{"a.png", "b.png", "c.png"}
+	if got := availableDeleteIndex(paths, 1, map[string]bool{"b.png": true}); got != 2 {
+		t.Fatal(got)
+	}
+	if got := availableDeleteIndex(paths, 1, map[string]bool{"b.png": true, "c.png": true}); got != 0 {
+		t.Fatal(got)
+	}
+	if got := availableDeleteIndex(paths, 1, map[string]bool{"a.png": true, "b.png": true, "c.png": true}); got != -1 {
+		t.Fatal(got)
+	}
+}

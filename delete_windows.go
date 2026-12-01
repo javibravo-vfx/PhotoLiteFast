@@ -23,8 +23,8 @@ var deleteQueue []deleteRequest
 var deleteRunning, closeAfterDelete bool
 
 type deleteRequest struct {
-	path string
-	info os.FileInfo
+	path    string
+	info    os.FileInfo
 	network bool
 }
 type deleteResult struct {
@@ -111,6 +111,7 @@ func advanceDeletedImage(path string) {
 	}
 	displayed = ""
 	files, index = afterDelete(files, path)
+	index = availableDeleteIndex(files, index, pendingDeletes)
 	if index >= 0 {
 		showPath(files[index])
 	} else {
@@ -160,13 +161,18 @@ func receiveDeletion(r *deleteResult) {
 			} else {
 				// The user navigated elsewhere during the background delete.
 				for q := range cache {
-					if q.path == r.path { remove(q) }
+					if q.path == r.path {
+						remove(q)
+					}
 				}
 				if strings.EqualFold(folderDir, filepath.Dir(r.path)) {
 					files, _ = afterDelete(files, r.path)
 					index = -1
 					for i, p := range files {
-						if strings.EqualFold(p, current) { index = i; break }
+						if strings.EqualFold(p, current) {
+							index = i
+							break
+						}
 					}
 				}
 			}

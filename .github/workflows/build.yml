@@ -127,6 +127,11 @@ jobs:
             }
             go test -run TestNativeNetworkDelete -v .
             if ($LASTEXITCODE -ne 0) { throw "Native SMB delete test failed" }
+            if ($mapped -and $env:PHOTO_TEST_NETWORK_ROOT) {
+              $env:PHOTO_TEST_NETWORK_ROOT = "\\$env:COMPUTERNAME\$share"
+              go test -run TestNativeNetworkDelete -v .
+              if ($LASTEXITCODE -ne 0) { throw "Native UNC delete test failed" }
+            }
           } finally {
             Remove-Item Env:PHOTO_TEST_NETWORK_ROOT -ErrorAction SilentlyContinue
             if ($mapped) { & net.exe use "${letter}:" /delete /y | Out-Null }

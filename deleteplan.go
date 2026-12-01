@@ -42,3 +42,22 @@ func filterDeletedPaths(paths []string, excluded, pending map[string]bool) []str
 	}
 	return out
 }
+
+// A confirmed network delete can remain visible while pending. When another
+// delete advances the view, skip items whose deletion is already in flight.
+func availableDeleteIndex(paths []string, start int, pending map[string]bool) int {
+	if start < 0 || start >= len(paths) {
+		return -1
+	}
+	for i := start; i < len(paths); i++ {
+		if !pending[strings.ToLower(filepath.Clean(paths[i]))] {
+			return i
+		}
+	}
+	for i := start - 1; i >= 0; i-- {
+		if !pending[strings.ToLower(filepath.Clean(paths[i]))] {
+			return i
+		}
+	}
+	return -1
+}
