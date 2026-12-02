@@ -41,10 +41,10 @@ Photo Lite Fast is a lightweight, portable viewer built for everyday image brows
 **[Latest release — Windows 10/11 x64 Portable](https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest)**
 
 1. Download `PhotoLiteFast_<version>_Windows_x64_Portable.zip` from the release assets.
-2. Extract the entire ZIP into a folder.
-3. Run `PhotoLiteFast.exe`.
+2. Extract the ZIP. It contains a single `PhotoLiteFast` folder.
+3. Run `PhotoLiteFast/PhotoLiteFast.exe`.
 
-No installer required. Keep the OpenEXR DLLs alongside the executable. To update, extract the new release into your application folder. The executable filename stays the same across versions.
+No installer required. Keep the OpenEXR DLLs alongside the executable. To update, merge the new `PhotoLiteFast` folder with your existing application folder. The executable filename stays the same across versions.
 
 **Versioning:** Starting with 0.36.0, Photo Lite Fast uses [Semantic Versioning](https://semver.org/). It succeeds the legacy 35.0 development release; previous tags remain in the release history.
 

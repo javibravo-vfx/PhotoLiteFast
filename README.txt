@@ -1,3 +1,8 @@
+V0.36.1 — PORTABLE ZIP FOLDER
+- Package the portable application in a single PhotoLiteFast folder inside the ZIP.
+- Verify the archive layout, executable, OpenEXR DLL and licenses before publication.
+- No changes to viewer behavior or the network delete fix.
+
 V0.36.0 — NETWORK DELETE AND SEMANTIC VERSIONING
 - On NAS, mapped network drives and UNC paths, ask for confirmation before permanent deletion.
 - Keep local Delete instant and recycle-only, with no confirmation.

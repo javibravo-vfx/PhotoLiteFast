@@ -199,7 +199,7 @@ jobs:
           Copy-Item $imathLicense.FullName "$lic/Imath-LICENSE.txt"
           @"
           Photo Lite Fast Portable Extended
-          Extract ALL files into the same folder, then run PhotoLiteFast.exe.
+          Extract the ZIP and open PhotoLiteFast/PhotoLiteFast.exe.
           No installer. Keep the DLLs alongside the EXE.
           OpenEXRCore 3.5.2 built from official source commit 69b2604fc76e370615438bdc8d2cd95b9349c12e:
           https://github.com/AcademySoftwareFoundation/openexr/tree/v3.5.2
@@ -234,7 +234,12 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:RELEASE_TAG.TrimStart('v')
-          Compress-Archive -Path portable-extended/* -DestinationPath "PhotoLiteFast_$($version)_Windows_x64_Portable.zip" -CompressionLevel Optimal -Force
+          $asset = "PhotoLiteFast_$($version)_Windows_x64_Portable.zip"
+          Move-Item -LiteralPath portable-extended -Destination PhotoLiteFast
+          Compress-Archive -Path PhotoLiteFast -DestinationPath $asset -CompressionLevel Optimal -Force
+          # Verify the actual archive, not just the staging directory.
+          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert all(n.startswith('PhotoLiteFast/') for n in names), names; assert 'PhotoLiteFast/PhotoLiteFast.exe' in names; assert 'PhotoLiteFast/README.txt' in names; assert any(n.startswith('PhotoLiteFast/licenses/') for n in names); assert any(n.startswith('PhotoLiteFast/OpenEXRCore') and n.endswith('.dll') for n in names); assert z.testzip() is None" $asset
+          if ($LASTEXITCODE -ne 0) { throw "Portable ZIP layout verification failed" }
 
       - uses: actions/upload-artifact@v4
         with:
