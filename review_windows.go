@@ -932,7 +932,7 @@ func exportReview(copyToClipboard bool) {
 		exportReviewFormat(true, exportPNG)
 		return
 	}
-	if d := doc(); d == nil || len(d.Marks) == 0 || reviewBusy || copyBusy {
+	if currentPixels() == nil || reviewBusy || copyBusy {
 		return
 	}
 	if format, ok := chooseExportFormat(); ok {
@@ -940,12 +940,14 @@ func exportReview(copyToClipboard bool) {
 	}
 }
 func exportReviewFormat(copyToClipboard bool, format reviewExport) {
-	d := doc()
-	if d == nil || len(d.Marks) == 0 || reviewBusy || copyBusy {
+	if currentPixels() == nil || reviewBusy || copyBusy {
 		return
 	}
 	path := current
-	marks := snapshot(d.Marks)
+	var marks []mark
+	if d := doc(); d != nil {
+		marks = snapshot(d.Marks)
+	}
 	dest := ""
 	if !copyToClipboard {
 		dest = exportDialog(path, format)
