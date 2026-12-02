@@ -9,14 +9,23 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def read_version():
-    version = (ROOT / 'VERSION').read_text(encoding='ascii').strip()
-    if not re.fullmatch(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', version):
-        raise ValueError('VERSION must be major.minor')
-    parts = tuple(map(int, version.split('.'))) + (0, 0)
+def parse_version(version):
+    """SemVer core and optional prerelease; Windows uses a four-part number."""
+    n = r'(0|[1-9][0-9]*)'
+    match = re.fullmatch(n + r'\.' + n + r'\.' + n + r'(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?', version)
+    if not match:
+        raise ValueError('VERSION must be major.minor.patch, optionally with a prerelease suffix')
+    prerelease = match.group(4)
+    if prerelease and any(p.isdigit() and len(p) > 1 and p.startswith('0') for p in prerelease.split('.')):
+        raise ValueError('Numeric prerelease identifiers cannot have leading zeros')
+    parts = tuple(map(int, match.group(1, 2, 3))) + (0,)
     if max(parts) > 65535:
         raise ValueError('Windows version components must fit in 16 bits')
     return version, parts
+
+
+def read_version():
+    return parse_version((ROOT / 'VERSION').read_text(encoding='ascii').strip())
 
 
 def utf16(value):
@@ -39,7 +48,7 @@ def version_info(version, parts):
     major, minor, build, revision = parts
     ms, ls = (major << 16) | minor, (build << 16) | revision
     fixed = struct.pack('<13I', 0xFEEF04BD, 0x10000, ms, ls, ms, ls,
-                        0x3F, 0, 0x40004, 1, 0, 0, 0)
+                        0x3F, 2 if '-' in version else 0, 0x40004, 1, 0, 0, 0)
     fields = {
         'CompanyName': 'Javi Bravo',
         'FileDescription': 'Photo Lite Fast',

@@ -5,9 +5,13 @@ from pathlib import Path
 
 def notes(source, tag):
     version = tag.removeprefix("v")
-    major = version.removesuffix(".0")
+    # Full SemVer headings for new releases; V35 remains valid for v35.0.
+    headings = [version]
+    if re.fullmatch(r"[0-9]+\.0", version):
+        headings.append(version.removesuffix(".0"))
     lines = source.splitlines()
-    if not lines or not re.match(r"^V" + re.escape(major) + r"\s+[—–-]", lines[0]):
+    pattern = r"^V(?:" + "|".join(map(re.escape, headings)) + r")\s+[—–-]"
+    if not lines or not re.match(pattern, lines[0]):
         raise ValueError(f"No matching changelog entry for {tag}")
     bullets = []
     for line in lines[1:]:

@@ -46,6 +46,8 @@ Photo Lite Fast is a lightweight, portable viewer built for everyday image brows
 
 No installer required. Keep the OpenEXR DLLs alongside the executable. To update, extract the new release into your application folder. The executable filename stays the same across versions.
 
+**Versioning:** Starting with 0.36.0, Photo Lite Fast uses [Semantic Versioning](https://semver.org/). It succeeds the legacy 35.0 development release; previous tags remain in the release history.
+
 ## Image viewer
 
 - Fast folder navigation with cached previews, WIC decoding and native Direct2D/DirectWrite rendering.
@@ -53,6 +55,7 @@ No installer required. Keep the OpenEXR DLLs alongside the executable. To update
 - RGB, R, G, B and Alpha channel inspection, image metadata and pixel readout.
 - Open images with drag & drop, Ctrl+O, or by passing a file path from an external file manager.
 - Remembers window placement and monitor in a small portable JSON file next to the executable.
+- Delete sends local files to the Recycle Bin immediately. NAS, mapped network drives and UNC paths require explicit confirmation before permanent deletion.
 
 ## HDR & EXR
 
@@ -103,6 +106,7 @@ Great for comp notes, paint fixes, cleanup, tracking feedback and frame-by-frame
 | **R / G / B / A** — Solo channel | **Ctrl+Z / Ctrl+Y** — Undo / redo |
 | **C** — RGB | **Ctrl+S** — Save editable review |
 | **Ctrl+C** — Copy clean image | **Ctrl+E** — Export review |
+| **Delete** — Delete image (confirm on network) | **Delete** — Remove selected annotation |
 
 See [the complete manual and changelog](README.txt) for all controls, format limitations and version history.
 
@@ -123,7 +127,7 @@ python scripts/build_resources.py
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast.exe .
 ```
 
-`VERSION` is the source of the application version. [GitHub Actions](.github/workflows/build.yml) builds the Windows executable and OpenEXRCore from its pinned official source, validates decoding and packages the portable release.
+`VERSION` is the source of the application version (MAJOR.MINOR.PATCH, optionally with a prerelease suffix). [GitHub Actions](.github/workflows/build.yml) builds the Windows executable and OpenEXRCore from its pinned official source, validates decoding and packages the portable release.
 
 </details>
 

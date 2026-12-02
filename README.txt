@@ -1,3 +1,11 @@
+V0.36.0 — NETWORK DELETE AND SEMANTIC VERSIONING
+- On NAS, mapped network drives and UNC paths, ask for confirmation before permanent deletion.
+- Keep local Delete instant and recycle-only, with no confirmation.
+- Verify the network file is gone before advancing; report errors without silently losing the image from navigation.
+- Delete the matching review JSON only after the image deletion succeeds, with file identity checks.
+- Adopt MAJOR.MINOR.PATCH versioning; 0.36.0 succeeds the legacy 35.0 development release.
+- Keep older releases and tags unchanged. Synchronize About, Windows file metadata, manifest and portable ZIP from VERSION.
+
 V35 — STABLE EXECUTABLE NAME AND WINDOWS VERSION METADATA
 - Use PhotoLiteFast.exe inside the versioned Windows x64 portable ZIP.
 - Add Windows file and product version information, description, developer credit and original filename.
