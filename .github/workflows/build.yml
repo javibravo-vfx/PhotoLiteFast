@@ -2,7 +2,7 @@ name: Build Windows
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/startup-dark]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:

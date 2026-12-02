@@ -165,6 +165,21 @@ var fg = rgb(242, 242, 242)
 var muted = rgb(164, 164, 164)
 var accent = rgb(36, 199, 230)
 
+// Initial background only: use the existing chrome and Direct2D clear colors.
+// The registered class brushes live for the lifetime of the process.
+var startupChromeBrush, startupCanvasBrush uintptr
+var startupPainting = true
+
+func paintStartupBackground(h, dc, brush uintptr) {
+	if !startupPainting || dc == 0 || brush == 0 {
+		return
+	}
+	var r rect
+	if call(user, "GetClientRect", h, ptr(&r)) != 0 {
+		call(user, "FillRect", dc, ptr(&r), brush)
+	}
+}
+
 func fill(dc uintptr, r rect, c uintptr) {
 	if r.w() <= 0 || r.h() <= 0 {
 		return
@@ -1669,10 +1684,12 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 			return 1
 		}
 	case 0x14:
+		paintStartupBackground(h, w, startupCanvasBrush)
 		return 1
 	case 0x0f:
 		var ps paintStruct
 		dc := call(user, "BeginPaint", h, ptr(&ps))
+		paintStartupBackground(h, dc, startupCanvasBrush)
 		if !renderGPU() {
 			renderCPU(dc)
 		}
@@ -1836,6 +1853,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		requestTitleLabel()
 		return result
 	case 0x14:
+		paintStartupBackground(h, w, startupChromeBrush)
 		return 1
 	case 0x111:
 		if l == inlineEdit && w>>16 == 0x300 {
@@ -2019,8 +2037,10 @@ func main() {
 	}
 	fonts()
 	previewLimit = max(2560, min(4096, max(int(call(user, "GetSystemMetrics", 78)), int(call(user, "GetSystemMetrics", 79)))))
-	register := func(name string, proc uintptr, style uint32) bool {
-		wc := wndClass{Style: style, Proc: proc, Instance: instance, Cursor: call(user, "LoadCursorW", 0, 32512), Icon: call(user, "LoadIconW", instance, 1), ClassName: u(name)}
+	startupChromeBrush = call(gdi, "CreateSolidBrush", rgb(27, 27, 29))
+	startupCanvasBrush = call(gdi, "CreateSolidBrush", rgb(19, 19, 19))
+	register := func(name string, proc uintptr, style uint32, background uintptr) bool {
+		wc := wndClass{Style: style, Background: background, Proc: proc, Instance: instance, Cursor: call(user, "LoadCursorW", 0, 32512), Icon: call(user, "LoadIconW", instance, 1), ClassName: u(name)}
 		wc.Size = uint32(unsafe.Sizeof(wc))
 		wc.IconSmall = call(user, "LoadImageW", instance, 1, 1, uintptr(call(user, "GetSystemMetrics", 49)), uintptr(call(user, "GetSystemMetrics", 50)), 0x8000)
 		if wc.IconSmall == 0 {
@@ -2028,25 +2048,29 @@ func main() {
 		}
 		return call(user, "RegisterClassExW", ptr(&wc)) != 0
 	}
-	if !register("FotosFastMain", syscall.NewCallback(wndProc), 11) || !register("FotosFastCanvas", syscall.NewCallback(canvasProc), 11) || !register("FotosReviewPanel", syscall.NewCallback(reviewPanelProc), 3) {
+	if !register("FotosFastMain", syscall.NewCallback(wndProc), 11, startupChromeBrush) || !register("FotosFastCanvas", syscall.NewCallback(canvasProc), 11, startupCanvasBrush) || !register("FotosReviewPanel", syscall.NewCallback(reviewPanelProc), 3, 0) {
 		return
 	}
 	hwnd = call(user, "CreateWindowExW", 0, u("FotosFastMain"), u("Photo Lite Fast"), 0x02cf0000, n(-2147483648), n(-2147483648), n(S(1120)), n(S(740)), 0, 0, instance, 0)
 	if hwnd == 0 {
 		return
 	}
+	// Set the same native dark title bar before creating any child windows.
+	dark := int32(1)
+	call(syscall.NewLazyDLL("dwmapi.dll"), "DwmSetWindowAttribute", hwnd, 20, ptr(&dark), 4)
 	canvas = call(user, "CreateWindowExW", 0, u("FotosFastCanvas"), u(""), 0x54000000, 0, 0, 1, 1, hwnd, 0, instance, 0)
 	if canvas == 0 {
 		return
 	}
 	initReviewPanels()
-	dark := int32(1)
-	call(syscall.NewLazyDLL("dwmapi.dll"), "DwmSetWindowAttribute", hwnd, 20, ptr(&dark), 4)
 	call(shell, "DragAcceptFiles", hwnd, 1)
 	call(shell, "DragAcceptFiles", canvas, 1)
 	resizeCanvas()
 	show := restoreInitialWindow(hwnd)
 	call(user, "ShowWindow", hwnd, n(show))
+	// Paint the initial invalid regions immediately; do not wait for image I/O.
+	call(user, "RedrawWindow", hwnd, 0, 0, 0x80|0x100) // ALLCHILDREN | UPDATENOW
+	startupPainting = false
 	requestTitleLabel()
 	windowStateReady = true
 	queueWindowState(hwnd)

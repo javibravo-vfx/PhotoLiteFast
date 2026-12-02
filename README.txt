@@ -1,3 +1,8 @@
+V0.36.2-beta.1 — DARK STARTUP TEST
+- Initialize the existing dark backgrounds before the first visible paint.
+- Preserve the native title bar, colors, rendering and navigation.
+- Experimental build for startup flash validation; not a public release.
+
 V0.36.1 — PORTABLE ZIP FOLDER
 - Package the portable application in a single PhotoLiteFast folder inside the ZIP.
 - Verify the archive layout, executable, OpenEXR DLL and licenses before publication.
