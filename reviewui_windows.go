@@ -298,7 +298,7 @@ func paintPanel(h, dc uintptr) {
 			x += bw + 2
 		}
 		fill(dc, R(S(192), S(7), 1, S(20)), rvBorder)
-		can := has && !reviewBusy && !copyBusy
+		can := en && !reviewBusy && !copyBusy
 		exportPanelButton(h, dc, 200, 53, "rvexportpng", "PNG", "Export PNG - original resolution", can)
 		exportPanelButton(h, dc, 258, 53, "rvexportjpg", "JPG", "Export JPG - original resolution", can)
 		exportPanelButton(h, dc, 316, 73, "rvexport4k", "JPG 4K", "Export JPG - max 3840 × 2160", can)
