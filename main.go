@@ -1543,6 +1543,7 @@ func contextMenu(l uintptr) {
 		call(user, "AppendMenuW", menu, flags, 16, u("Free pan (middle / right drag)"))
 	}
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
+	appendUpdateMenu(menu)
 	call(user, "AppendMenuW", menu, 0, 15, u("About Photo Lite Fast..."))
 	switch call(user, "TrackPopupMenu", menu, 0x100|0x80|2, n(int(p.X)), n(int(p.Y)), 0, hwnd, 0) {
 	case 1:
@@ -1585,6 +1586,10 @@ func contextMenu(l uintptr) {
 		if panoramaActive() {pano.reset()}
 	case 19:
 		toggleContact()
+	case updateCheckMenu:
+		startUpdateCheck(true)
+	case updateAutoMenu:
+		toggleAutomaticUpdates()
 	}
 }
 func openDialog() {
@@ -2087,7 +2092,15 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			flushHDRDrag()
 		} else if w == windowStateTimer {
 			flushWindowState(h)
+		} else if w == updateTimer {
+			call(user,"KillTimer",h,updateTimer)
+			// After first paint, and only contact GitHub if the user opted in.
+			startUpdateCheck(false)
+			call(user,"SetTimer",h,updateTimer,3600000,0)
 		}
+		return 0
+	case updateDoneMsg:
+		receiveUpdateResult()
 		return 0
 	case sheetDoneMsg:
 		receiveContactTile()
@@ -2158,6 +2171,10 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		drop(w)
 		return 0
 	case 0x10:
+		if updaterDownloading {
+			updateMessage("An update is downloading and being verified. Close after it finishes.",0x40)
+			return 0
+		}
 		if len(pendingDeletes) != 0 {
 			closeAfterDelete = true
 			setCopyStatus("Finishing recycle operations…", false)
@@ -2198,6 +2215,15 @@ func wndProc(h, m, w, l uintptr) uintptr {
 }
 func main() {
 	runtime.LockOSThread()
+	if len(os.Args)>1 && os.Args[1]=="--apply-portable-update" {
+		runPortableUpdate(os.Args[2:])
+		return
+	}
+	var cleanupStage string
+	if len(os.Args)>=3 && os.Args[1]=="--updated-from" {
+		cleanupStage=os.Args[2]
+		os.Args=append(os.Args[:1],os.Args[3:]...)
+	}
 	startIcons()
 	defer stopIcons()
 	if !failed(call(ole, "CoInitializeEx", 0, 2)) {
@@ -2254,6 +2280,8 @@ func main() {
 	if len(os.Args) > 1 {
 		openPath(os.Args[1])
 	}
+	call(user,"SetTimer",hwnd,updateTimer,15000,0)
+	if cleanupStage!="" {go cleanupUpdateHelper(cleanupStage)}
 	var m msg
 	for int32(call(user, "GetMessageW", ptr(&m), 0, 0, 0)) > 0 {
 		call(user, "TranslateMessage", ptr(&m))
