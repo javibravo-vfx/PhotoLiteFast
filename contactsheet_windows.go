@@ -26,6 +26,7 @@ type sheetState struct {
 	tiles []sheetThumb
 }
 type sheetResult struct {
+	path string
 	generation uint64
 	index int
 	tile sheetThumb
@@ -101,7 +102,7 @@ func nextContactTile() {
 		go func(i int,t sheetThumb) {
 			if t.linear==nil {
 				l,e:=readEXR(path,contactThumbLimit,0,0,t.layer)
-				if e!=nil {l,e=readEXRCore(path,contactThumbLimit,0,0,t.layer)}
+				if e!=nil || l==nil || l.Layer!=t.layer {l,e=readEXRCore(path,contactThumbLimit,0,0,t.layer)}
 				if e==nil && l!=nil && l.Layer==t.layer {t.linear=l}
 			}
 			if t.linear!=nil {
@@ -111,7 +112,7 @@ func nextContactTile() {
 				t.failed=true
 			}
 			t.done=true
-			ch<-sheetResult{g,i,t}
+			ch<-sheetResult{path,g,i,t}
 			call(user,"PostMessageW",h,sheetDoneMsg,0,0)
 		}(i,t)
 		return
@@ -124,6 +125,10 @@ func receiveContactTile() {
 		if sheet!=nil && r.generation==sheet.generation && r.index>=0 && r.index<len(sheet.tiles) {
 			sheet.tiles[r.index]=r.tile
 			call(user,"InvalidateRect",canvas,0,0)
+		} else if sheet!=nil && sheet.path==r.path && r.tile.linear!=nil && r.index>=0 && r.index<len(sheet.tiles) && sheet.tiles[r.index].layer==r.tile.layer {
+			// A slider moved during decode. Preserve the source thumbnail,
+			// but never display pixels transformed with an outdated look.
+			sheet.tiles[r.index].linear=r.tile.linear
 		}
 		nextContactTile()
 	default:
@@ -160,7 +165,7 @@ func drawContact(dc uintptr) {
 		stroke(dc,r,rgb(49,49,53))
 		area:=R(b.X+S(5),b.Y+S(5),b.W-S(10),b.H-S(32))
 		if len(t.bgra)>0 && area.w()>0 && area.h()>0 {
-			w,h:=fitExport(t.w,t.h,area.w(),area.h())
+			var w,h int
 			// fitExport never upscales; the sheet should fill the tile at large sizes.
 			if float64(area.w())/float64(t.w)<float64(area.h())/float64(t.h) {
 				w=area.w();h=max(1,t.h*w/t.w)
@@ -230,4 +235,30 @@ func contactKey(v,l uintptr) bool {
 	default:return false
 	}
 	return true
+}
+
+func contactWheel(w uintptr) {
+	if sheet==nil {return}
+	delta:=int(int16(w>>16))
+	page:=sheet.page
+	if delta>0 && page>0 {contactPage(page-1)}
+	if delta<0 && page+1<contactPageCount(len(sheet.layers)) {contactPage(page+1)}
+}
+func contactContextMenu(l uintptr) {
+	if sheet==nil {return}
+	p:=xy(l)
+	if int32(l)==-1 {p=center();call(user,"ClientToScreen",canvas,ptr(&p))}
+	m:=call(user,"CreatePopupMenu")
+	if m==0 {return}
+	defer call(user,"DestroyMenu",m)
+	call(user,"AppendMenuW",m,0,1,u("Return to 2D view (Esc)"))
+	fl:=uintptr(0);if sheet.page==0 {fl=1}
+	call(user,"AppendMenuW",m,fl,2,u("Previous page"))
+	fl=0;if sheet.page+1>=contactPageCount(len(sheet.layers)) {fl=1}
+	call(user,"AppendMenuW",m,fl,3,u("Next page"))
+	switch call(user,"TrackPopupMenu",m,0x100|0x80|2,n(int(p.X)),n(int(p.Y)),0,hwnd,0) {
+	case 1:toggleContact()
+	case 2:if sheet!=nil && sheet.page>0 {contactPage(sheet.page-1)}
+	case 3:if sheet!=nil && sheet.page+1<contactPageCount(len(sheet.layers)) {contactPage(sheet.page+1)}
+	}
 }
