@@ -226,6 +226,8 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 	l := func(v ...point) { penLine(dc, c, 1, v...) }
 	box := func(a, b, w, h int) { stroke(dc, R(x+S(a), y+S(b), S(w), S(h)), c) }
 	switch name {
+	case "contactsheet":
+		box(-9,-9,7,7);box(2,-9,7,7);box(-9,2,7,7);box(2,2,7,7)
 	case "panorama":
 		// Fine globe outline with a meridian and equator.
 		for _, rx := range []float64{9,4} {
@@ -364,7 +366,7 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 }
 func button(dc uintptr, r rect, act, ico, label, tip string, en bool) {
 	buttons = append(buttons, hit{r, act, tip, en})
-	active := en && ((act == "hdrpanorama" && panoramaActive()) || reviewActive(act) || (act == "fit" && fitEnabled && !actualEnabled && !hdrFillEnabled) || (act == "fill" && hdrFillEnabled && !actualEnabled) || (act == "actual" && actualEnabled))
+	active := en && ((act == "hdrcontact" && contactActive()) || (act == "hdrpanorama" && panoramaActive()) || reviewActive(act) || (act == "fit" && fitEnabled && !actualEnabled && !hdrFillEnabled) || (act == "fill" && hdrFillEnabled && !actualEnabled) || (act == "actual" && actualEnabled))
 	if active {
 		roundFill(dc, r, rgb(31, 57, 65), 5)
 		stroke(dc, r, accent)
@@ -708,7 +710,7 @@ func wantFull(p *pixels) bool {
 	return p != nil && needsOriginal(p.w, p.h, p.origW, p.origH, scale(p))
 }
 func schedule() {
-	if shutting || current == "" {
+	if shutting || current == "" || contactActive() {
 		return
 	}
 	q := req(current, false)
@@ -873,6 +875,7 @@ func showPath(path string) {
 	if pendingDeletes[docKey(path)] {
 		return
 	}
+	if contactActive() {closeContact()}
 	if panoramaActive() {closePanorama()}
 	if reviewTool == "crop" { finishCrop(false) }
 	finishInline(true)
@@ -1279,7 +1282,7 @@ func resizeCanvas() {
 	ch = max(1, height-top-bottom)
 	call(user, "MoveWindow", canvas, n(S(vp.x)), n(top), n(cw), n(ch), 1)
 	resizePanorama()
-	if !panoramaActive() {clampPan()}
+	if !panoramaActive() && !contactActive() {clampPan()}
 	schedule()
 	redraw()
 }
@@ -1445,6 +1448,7 @@ func copyImage() {
 	}()
 }
 func contextMenu(l uintptr) {
+	if contactActive() {contactContextMenu(l);return}
 	call(user, "SetFocus", canvas)
 	p := xy(l)
 	if int32(l) == -1 {
@@ -1509,6 +1513,7 @@ func contextMenu(l uintptr) {
 	}
 	if isHDR(current) {
 		call(user, "AppendMenuW", menu, 0, 14, u("Color / image info..."))
+		if canOpenContact() {call(user,"AppendMenuW",menu,0,19,u("View AOV contact sheet"))}
 		if canOpenPanorama() {
 			label:="View HDRI 360°"
 			fl:=uintptr(0)
@@ -1578,6 +1583,8 @@ func contextMenu(l uintptr) {
 		openPanorama()
 	case 18:
 		if panoramaActive() {pano.reset()}
+	case 19:
+		toggleContact()
 	}
 }
 func openDialog() {
@@ -1663,6 +1670,7 @@ func action(a string) {
 	}
 }
 func key(v, l uintptr) {
+	if contactKey(v,l) {return}
 	if panoramaKey(v,l) {return}
 	if v == 0x2e && !reviewMode {
 		if l&(1<<30) == 0 && call(user, "GetKeyState", 0x11)&0x8000 == 0 && call(user, "GetKeyState", 0x10)&0x8000 == 0 {
@@ -1745,6 +1753,26 @@ func drop(w uintptr) {
 	call(shell, "DragFinish", w)
 }
 func canvasProc(h, m, w, l uintptr) uintptr {
+	if contactActive() {
+		switch m {
+		case 0x14: return 1
+		case 0x0f:
+			var ps paintStruct
+			dc:=call(user,"BeginPaint",h,ptr(&ps))
+			paintContact(dc)
+			call(user,"EndPaint",h,ptr(&ps))
+			return 0
+		case 0x201:
+			call(user,"SetFocus",h)
+			contactSelect(xy(l));return 0
+		case 0x203,0x204,0x206,0x207,0x208,0x209,0x200: return 0
+		case 0x205: return call(user,"DefWindowProcW",h,m,w,l)
+		case 0x20a:
+			contactWheel(w);return 0
+		case 0x100:
+			key(w,l);return 0
+		}
+	}
 	switch m {
 	case 0x20:
 		if dragging && l&0xffff == 1 && (dragButton == 0x207 || dragButton == 0x204 && rightPanMoved) {
@@ -2061,6 +2089,9 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			flushWindowState(h)
 		}
 		return 0
+	case sheetDoneMsg:
+		receiveContactTile()
+		return 0
 	case doneMsg:
 		handleResults()
 		return 0
@@ -2117,6 +2148,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		contextMenu(l)
 		return 0
 	case 0x20a:
+		if contactActive() {contactWheel(w);return 0}
 		if panoramaActive() {pano.zoom(float64(int16(w>>16))/120);return 0}
 		p := xy(l)
 		call(user, "ScreenToClient", canvas, ptr(&p))
@@ -2145,6 +2177,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		return 0
 	case 2:
 		shutting = true
+		closeContact()
 		closePanorama()
 		destroyTitleLabel()
 		if uiWrite != 0 {

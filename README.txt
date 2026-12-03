@@ -1,3 +1,11 @@
+V0.39.0 — EXR MULTICHANNEL CONTACT SHEET
+- View multichannel EXR AOVs in an on-demand contact sheet within the existing viewport.
+- Toggle the mode using the new antialiased grid icon; Esc returns to the normal viewer.
+- Select a pass by clicking its thumbnail; use the page controls or mouse wheel to browse.
+- Generate thumbnails progressively in a separate single-flight worker, only when requested.
+- Limit thumbnails to 384 pixels and 12 passes per page; release the page cache on exit.
+- Reuse the existing exposure, gamma, saturation, input and display controls without rereading cached source thumbnails.
+
 V0.38.0 — INTEGRATED HDRI 360° VIEWER
 - View 2:1 equirectangular HDR and EXR environments in an interactive spherical viewport.
 - Toggle the panorama using the antialiased globe icon or context menu; Esc restores the original 2D view.

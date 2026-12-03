@@ -19,7 +19,7 @@ func lookForPath(path string) colorLook {
 }
 var showEXROverscan bool
 func toggleEXROverscan() {
-	if !isEXR(current) || reviewMode || panoramaActive() { return }
+	if !isEXR(current) || reviewMode || panoramaActive() || contactActive() { return }
 	showEXROverscan = !showEXROverscan
 	inspectSample = pixelReadout{}
 	// Fit and pan are anchored to the Display Window, independent of overscan.
@@ -248,6 +248,9 @@ func changeLook(v colorLook) {
 	look = v
 	formatLooks[formatLookIndex(current)] = v
 	inspectSample = pixelReadout{}
+	if contactActive() {
+		refreshContact();redraw();return
+	}
 	clearTiles()
 	schedule()
 	redraw()

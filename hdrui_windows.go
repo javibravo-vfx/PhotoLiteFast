@@ -9,7 +9,7 @@ import (
 )
 
 func viewerGeometry() viewerLayout {
-	return makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "", canOpenPanorama())
+	return makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "", canOpenPanorama(), canOpenContact())
 }
 func chromeTopHeight() int    { return S(viewerGeometry().topH) }
 func chromeBottomHeight() int { return S(viewerGeometry().bottomH) }
@@ -92,10 +92,15 @@ func drawHDRTop(dc uintptr) {
 			layer = p.linear.Layer
 		}
 		hdrDrop(dc, l.layer, "hdrlayer", "AOV: "+layer, "Select EXR layer", p != nil && p.linear != nil && len(p.linear.Layers) > 1)
+		if canOpenContact() {
+			tip:="View AOV contact sheet"
+			if contactActive() {tip="Return to 2D view (Esc)"}
+			hdrButton(dc,l.contact,"hdrcontact","contactsheet","",tip,true)
+		}
 	}
 	hdrButton(dc, l.review, "rvreview", "rvpen", "", "Review (M)", enabled)
-	hdrButton(dc, l.inspect, "hdrinspect", "crosshair", "", "Pixel inspector: source RGBA", enabled && !panoramaActive())
-	if inspectColor && enabled && !panoramaActive() {
+	hdrButton(dc, l.inspect, "hdrinspect", "crosshair", "", "Pixel inspector: source RGBA", enabled && !panoramaActive() && !contactActive())
+	if inspectColor && enabled && !panoramaActive() && !contactActive() {
 		stroke(dc, hdrRect(l.inspect), accent)
 	}
 	hdrButton(dc, l.full, "full", "full", "", "Fullscreen (F11)", enabled)
@@ -264,7 +269,7 @@ func drawHDRBottom(dc uintptr) {
 			}
 		}
 	}
-	if !panoramaActive() && p != nil && wantFull(p) && cache[req(current, true)] == nil && copyStatus == "" {
+	if !panoramaActive() && !contactActive() && p != nil && wantFull(p) && cache[req(current, true)] == nil && copyStatus == "" {
 		if bad[req(current, true)] {
 			meta += " | Preview only"
 		} else {
@@ -274,7 +279,8 @@ func drawHDRBottom(dc uintptr) {
 	if panoramaActive() {
 		meta += " | 360°"
 	}
-	if isEXR(current) && !panoramaActive() {
+	if contactActive() {meta += " | Contact sheet"}
+	if isEXR(current) && !panoramaActive() && !contactActive() {
 		bw := 88
 		b := hdrBox{l.meta.x+l.meta.w-bw, l.previous.y, bw, l.previous.h}
 		l.meta.w -= bw+4
@@ -384,6 +390,9 @@ func hdrAction(a string) bool {
 		k.EV = min(100, k.EV+5)
 	case "hdrreset":
 		k = autoViewerLook()
+	case "hdrcontact":
+		toggleContact()
+		return true
 	case "hdrpanorama":
 		openPanorama()
 		return true
@@ -395,7 +404,7 @@ func hdrAction(a string) bool {
 		call(user, "MessageBoxW", hwnd, u(detail), u("Input color space"), 0)
 		return true
 	case "hdrinspect":
-		if !panoramaActive() {toggleInspector()}
+		if !panoramaActive() && !contactActive() {toggleInspector()}
 		return true
 	default:
 		var labels []string
@@ -467,6 +476,7 @@ func hdrAction(a string) bool {
 		case "hdrchannel":
 			k.Channel = v
 		case "hdrlayer":
+			if contactActive() {closeContact();defer func(){schedule();redraw()}()}
 			k.Layer = v
 		case "hdrev":
 			fmt.Sscan(values[n], &k.EV)
