@@ -20,7 +20,30 @@ var cropMoving bool
 func appliedCrop() image.Rectangle {
 	p := currentPixels()
 	if p == nil || req(current, false).overscan { return image.Rectangle{} }
-	return reviewCrops[docKey(current)].Intersect(image.Rect(0, 0, p.origW, p.origH))
+	return cropForPixels(p)
+}
+func cropForPixels(p *pixels) image.Rectangle {
+	if p == nil || (p.linear != nil && p.linear.ViewWindow != p.linear.DisplayWindow) { return image.Rectangle{} }
+	return reviewCrops[docKey(current)].Intersect(image.Rect(0,0,p.origW,p.origH))
+}
+func visibleCrop(p *pixels) image.Rectangle {
+	if reviewMode && reviewTool == "crop" || (showEXROverscan && isEXR(current) && !reviewMode) { return image.Rectangle{} }
+	return cropForPixels(p)
+}
+func viewAnchorSize(p *pixels) (int,int) {
+	if r:=visibleCrop(p); !r.Empty() { return r.Dx(),r.Dy() }
+	if p.linear != nil && p.linear.DisplayWindow.valid() { f:=p.linear.DisplayWindow; return f.W,f.H }
+	return p.origW,p.origH
+}
+func viewAnchorOffset(p *pixels) (int,int) {
+	if r:=visibleCrop(p); !r.Empty() { return r.Min.X,r.Min.Y }
+	if p.linear != nil && p.linear.DisplayWindow.valid() { f,v:=p.linear.DisplayWindow,p.linear.ViewWindow; return f.X-v.X,f.Y-v.Y }
+	return 0,0
+}
+func appliedCropScreen(p *pixels,d rectF) (rectF,bool) {
+	r:=visibleCrop(p)
+	if r.Empty() { return rectF{},false }
+	return rectF{d.L+float32(r.Min.X)*(d.R-d.L)/float32(p.origW),d.T+float32(r.Min.Y)*(d.B-d.T)/float32(p.origH),d.L+float32(r.Max.X)*(d.R-d.L)/float32(p.origW),d.T+float32(r.Max.Y)*(d.B-d.T)/float32(p.origH)},true
 }
 func cropRegion() image.Rectangle {
 	if reviewMode && reviewTool == "crop" && !cropDraft.Empty() { return cropDraft }
@@ -29,6 +52,7 @@ func cropRegion() image.Rectangle {
 func enterCrop() {
 	cropDraft = appliedCrop()
 	reviewTool = "crop"
+	resetZoom()
 }
 func cancelCropDrag() {
 	if cropDragging {
@@ -44,7 +68,7 @@ func finishCrop(apply bool) {
 	}
 	cropDraft = image.Rectangle{}
 	reviewTool = "pan"
-	redraw()
+	resetZoom()
 }
 func resetCrop() {
 	cancelCropDrag()
@@ -95,8 +119,12 @@ func cropMove(pt point) {
 		x0, y0 := int(math.Round(cropAnchor.X)), int(math.Round(cropAnchor.Y))
 		r = image.Rect(x0, y0, x, y)
 	}
-	cropDraft = r.Intersect(image.Rect(0, 0, p.origW, p.origH))
-	redraw()
+	r = r.Intersect(image.Rect(0, 0, p.origW, p.origH))
+	if r == cropDraft { return }
+	cropDraft = r
+	// Do not lay out or repaint the entire window at mouse-move frequency.
+	call(user,"InvalidateRect",canvas,0,0)
+	invalidateArea(reviewProperties,R(S(10),S(30),S(154),S(22)))
 }
 func cropEnd(pt point) {
 	cropMove(pt)
@@ -111,7 +139,7 @@ func cropSizeText() string {
 	return fmt.Sprintf("%d × %d px", r.Dx(), r.Dy())
 }
 func cropScreen(p *pixels, d rectF) (rectF, bool) {
-	if !reviewMode || p == nil || p.origW <= 0 || p.origH <= 0 { return rectF{}, false }
+	if !reviewMode || reviewTool != "crop" || p == nil || p.origW <= 0 || p.origH <= 0 { return rectF{}, false }
 	r := cropRegion()
 	if r.Empty() { return rectF{}, false }
 	sx, sy := (d.R-d.L)/float32(p.origW), (d.B-d.T)/float32(p.origH)
