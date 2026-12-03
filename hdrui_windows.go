@@ -196,8 +196,8 @@ func drawHDRBottom(dc uintptr) {
 		meta = fmt.Sprintf("%s | %d × %d", typ, p.origW, p.origH)
 		if p.linear != nil {
 			if p.linear.DataWindow.valid() {
-				f, d := p.linear.DisplayWindow, p.linear.DataWindow
-				meta = fmt.Sprintf("EXR | Display %d × %d | Data %d × %d", f.W, f.H, d.W, d.H)
+				f := p.linear.DisplayWindow
+				meta = fmt.Sprintf("EXR | %d × %d", f.W, f.H)
 			}
 			meta += " | " + p.linear.Codec
 		}
@@ -234,7 +234,7 @@ func drawHDRBottom(dc uintptr) {
 	}
 	if isEXR(current) {
 		bw := 88
-		b := hdrBox{l.meta.x+l.meta.w-bw, 5, bw, 32}
+		b := hdrBox{l.meta.x+l.meta.w-bw, l.previous.y, bw, l.previous.h}
 		l.meta.w -= bw+4
 		label := "Overscan"
 		if showEXROverscan && !reviewMode { label = "Overscan ON" }
