@@ -17,8 +17,36 @@ type exrChannel struct {
 	Name         string
 	Kind, XS, YS int
 }
+// EXR windows use absolute pixel coordinates, with an exclusive upper edge.
+type exrWindow struct { X, Y, W, H int }
+
+func (b exrWindow) valid() bool { return b.W > 0 && b.H > 0 }
+func (b exrWindow) union(c exrWindow) exrWindow {
+	if !b.valid() { return c }
+	if !c.valid() { return b }
+	x, y := min(b.X, c.X), min(b.Y, c.Y)
+	return exrWindow{x, y, max(b.X+b.W, c.X+c.W)-x, max(b.Y+b.H, c.Y+c.H)-y}
+}
+func exrView(data, display exrWindow, overscan []bool) exrWindow {
+	if !display.valid() { display = data }
+	if len(overscan) > 0 && overscan[0] { return display.union(data) }
+	return display
+}
+func exrBox(v []byte) exrWindow {
+	x, y := int(int32(le.Uint32(v))), int(int32(le.Uint32(v[4:])))
+	return exrWindow{x, y, int(int32(le.Uint32(v[8:])))-x+1, int(int32(le.Uint32(v[12:])))-y+1}
+}
+// sampleEXR maps a source coordinate to the same ceil-based nearest sample
+// used by the native decoder before window support was added.
+func sampleEXR(pos, extent, size int) (int, bool) {
+	if pos < 0 || pos >= extent { return 0, false }
+	i := pos*size/extent
+	return i, pos == (i*extent+size-1)/size
+}
+
 type exrHeader struct {
 	X, Y, W, H, Compression int
+	Display                 exrWindow
 	Flags                   uint32
 	Channels                []exrChannel
 	Space, ColorSource      string
@@ -77,9 +105,11 @@ func parseEXR(f *os.File) (exrHeader, error) {
 		switch name {
 		case "dataWindow":
 			if n == 16 {
-				x, y, x1, y1 := int(int32(le.Uint32(v))), int(int32(le.Uint32(v[4:]))), int(int32(le.Uint32(v[8:]))), int(int32(le.Uint32(v[12:])))
-				h.X, h.Y, h.W, h.H = x, y, x1-x+1, y1-y+1
+				b := exrBox(v)
+				h.X, h.Y, h.W, h.H = b.X, b.Y, b.W, b.H
 			}
+		case "displayWindow":
+			if n == 16 { h.Display = exrBox(v) }
 		case "compression":
 			if n == 1 {
 				h.Compression = int(v[0])
@@ -285,7 +315,7 @@ func unpackEXR(src []byte, want, compression int) ([]byte, error) {
 	}
 	return out, nil
 }
-func readEXR(path string, limit, mw, mh int, layer string) (*linearImage, error) {
+func readEXR(path string, limit, mw, mh int, layer string, overscan ...bool) (*linearImage, error) {
 	f, e := os.Open(path)
 	if e != nil {
 		return nil, e
@@ -302,14 +332,24 @@ func readEXR(path string, limit, mw, mh int, layer string) (*linearImage, error)
 	if h.Compression > 3 {
 		return nil, fmt.Errorf("EXR compression %d needs extended decoder", h.Compression)
 	}
-	w, ht, e := linearSize(h.W, h.H, limit, mw, mh)
+	data := exrWindow{h.X, h.Y, h.W, h.H}
+	if !h.Display.valid() { h.Display = data }
+	view := exrView(data, h.Display, overscan)
+	if h.W > 200000 || h.H > 200000 || int64(h.W)*int64(h.H) > 1000000000 { return nil, errors.New("invalid EXR data window") }
+	w, ht, e := linearSize(view.W, view.H, limit, mw, mh)
 	if e != nil {
 		return nil, e
 	}
 	layer, sel, alpha := pickEXR(h.Channels, layer)
-	l := &linearImage{W: w, H: ht, OW: h.W, OH: h.H, Data: make([]float32, w*ht*4), Space: h.Space, ColorSource: h.ColorSource, Codec: []string{"None", "RLE", "ZIPS", "ZIP"}[h.Compression], Layer: layer, Layers: exrLayers(h.Channels), HasAlpha: alpha}
-	for i := 3; i < len(l.Data); i += 4 {
-		l.Data[i] = 1
+	l := &linearImage{W: w, H: ht, OW: view.W, OH: view.H, DataWindow: data, DisplayWindow: h.Display, ViewWindow: view, Data: make([]float32, w*ht*4), Space: h.Space, ColorSource: h.ColorSource, Codec: []string{"None", "RLE", "ZIPS", "ZIP"}[h.Compression], Layer: layer, Layers: exrLayers(h.Channels), HasAlpha: alpha}
+	// Undefined pixels are transparent black; only actual data receives default alpha.
+	for dy := 0; dy < ht; dy++ {
+		sy := view.Y + (dy*view.H+ht-1)/ht
+		if sy < data.Y || sy >= data.Y+data.H { continue }
+		for dx := 0; dx < w; dx++ {
+			sx := view.X + (dx*view.W+w-1)/w
+			if sx >= data.X && sx < data.X+data.W { l.Data[(dy*w+dx)*4+3] = 1 }
+		}
 	}
 	for _, c := range h.Channels {
 		if _, ok := sel[c.Name]; ok && (c.XS != 1 || c.YS != 1) {
@@ -360,7 +400,7 @@ func readEXR(path string, limit, mw, mh int, layer string) (*linearImage, error)
 	}
 	xs := make([]int, w)
 	for dx := range xs {
-		xs[dx] = (dx*h.W + w - 1) / w
+		xs[dx] = view.X-h.X + (dx*view.W+w-1)/w
 	}
 	errs := make([]error, nblocks)
 	parallelRange(nblocks, h.W*h.H, func(start, end int) {
@@ -368,13 +408,12 @@ func readEXR(path string, limit, mw, mh int, layer string) (*linearImage, error)
 			c := chunks[bi]
 			off, y, rows, want, size := c.off, c.y, c.rows, c.want, c.size
 			// Skip chunks not sampled by the preview.
+			firstY := max(0, y+h.Y-view.Y)
+			lastY := min(view.H, y+rows+h.Y-view.Y)
+			if firstY >= lastY { continue }
 			first := 0
-			if y > 0 {
-				first = ((y-1)*ht)/h.H + 1
-			}
-			if (first*h.H+ht-1)/ht >= y+rows {
-				continue
-			}
+			if firstY > 0 { first = ((firstY-1)*ht)/view.H + 1 }
+			if (first*view.H+ht-1)/ht >= lastY { continue }
 			src := make([]byte, size)
 			if _, err := f.ReadAt(src, off+8); err != nil {
 				errs[bi] = err
@@ -388,8 +427,7 @@ func readEXR(path string, limit, mw, mh int, layer string) (*linearImage, error)
 			pos := 0
 			for row := 0; row < rows; row++ {
 				sy := y + row
-				dy := sy * ht / h.H
-				keep := sy == (dy*h.H+ht-1)/ht
+				dy, keep := sampleEXR(sy+h.Y-view.Y, view.H, ht)
 				for _, c := range h.Channels {
 					if (h.Y+sy)%c.YS != 0 {
 						continue
@@ -399,6 +437,7 @@ func readEXR(path string, limit, mw, mh int, layer string) (*linearImage, error)
 					if k, ok := sel[c.Name]; ok && keep {
 						for dx := 0; dx < w; dx++ {
 							sx := xs[dx]
+							if sx < 0 || sx >= h.W { continue }
 							at := pos + sx*nb
 							var v float32
 							if c.Kind == 1 {
