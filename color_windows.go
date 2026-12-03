@@ -18,7 +18,6 @@ func lookForPath(path string) colorLook {
 	return formatLooks[formatLookIndex(path)]
 }
 var showEXROverscan bool
-func isEXR(path string) bool { return strings.HasSuffix(strings.ToLower(path), ".exr") }
 func toggleEXROverscan() {
 	if !isEXR(current) || reviewMode { return }
 	showEXROverscan = !showEXROverscan
