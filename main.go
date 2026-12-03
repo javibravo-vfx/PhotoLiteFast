@@ -1492,6 +1492,7 @@ func contextMenu(l uintptr) {
 	}
 	if isHDR(current) {
 		call(user, "AppendMenuW", menu, 0, 14, u("Color / image info..."))
+		if canOpenPanorama() { call(user,"AppendMenuW",menu,0,17,u("View HDRI 360°...")) }
 	}
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	flags = 0
@@ -1547,6 +1548,8 @@ func contextMenu(l uintptr) {
 		freePan = !freePan
 		clampPan()
 		redraw()
+	case 17:
+		openPanorama()
 	}
 }
 func openDialog() {
@@ -2131,6 +2134,11 @@ func wndProc(h, m, w, l uintptr) uintptr {
 }
 func main() {
 	runtime.LockOSThread()
+	// The child never initializes the ordinary viewer or its review/cache UI.
+	if len(os.Args)==4 && os.Args[1]=="--hdri360" {
+		runPanorama(os.Args[2],os.Args[3])
+		return
+	}
 	startIcons()
 	defer stopIcons()
 	if !failed(call(ole, "CoInitializeEx", 0, 2)) {
