@@ -102,6 +102,7 @@ func closeReviewOK() bool {
 	return true
 }
 func toggleReview() {
+	if contactActive() {closeContact()}
 	if panoramaActive() {closePanorama()}
 	if pendingDeletes[docKey(current)] {
 		setCopyStatus("Wait for the delete operation to finish", true)
