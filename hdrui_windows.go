@@ -9,7 +9,7 @@ import (
 )
 
 func viewerGeometry() viewerLayout {
-	return makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "" && !panoramaActive())
+	return makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "")
 }
 func chromeTopHeight() int    { return S(viewerGeometry().topH) }
 func chromeBottomHeight() int { return S(viewerGeometry().bottomH) }
