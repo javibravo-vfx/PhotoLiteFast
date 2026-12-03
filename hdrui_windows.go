@@ -9,7 +9,7 @@ import (
 )
 
 func viewerGeometry() viewerLayout {
-	return makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "")
+	return makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "", canOpenPanorama())
 }
 func chromeTopHeight() int    { return S(viewerGeometry().topH) }
 func chromeBottomHeight() int { return S(viewerGeometry().bottomH) }
@@ -29,6 +29,10 @@ func hdrImage() *pixels {
 	p := currentPixels()
 	if p == nil {
 		_, p = oldPreview(current)
+	}
+	if p==nil && panoramaActive() {
+		p=pano.uploaded
+		if p==nil {p=pano.preview}
 	}
 	return p
 }
