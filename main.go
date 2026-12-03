@@ -1764,7 +1764,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 	case 0x205: // Right up: a normal click opens the existing context menu.
 		if dragging && dragButton == 0x204 {
 			at := xy(l)
-			if !rightPanMoved && rightPanPassedThreshold(rightPanStart,at,S(4)) {
+			if rightPanMoved || rightPanPassedThreshold(rightPanStart,at,S(4)) {
 				rightPanMoved = true
 				panX += float64(at.X-last.X)
 				panY += float64(at.Y-last.Y)
