@@ -1473,7 +1473,7 @@ func contextMenu(l uintptr) {
 		}
 	}
 	if isHDR(current) {
-		call(user, "AppendMenuW", menu, 0, 14, u("Color / exposure..."))
+		call(user, "AppendMenuW", menu, 0, 14, u("Color / image info..."))
 	}
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	flags = 0
