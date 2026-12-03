@@ -245,13 +245,11 @@ func changeLook(v colorLook) {
 	if v == look {
 		return
 	}
-	oldLayer:=look.Layer
 	look = v
 	formatLooks[formatLookIndex(current)] = v
 	inspectSample = pixelReadout{}
 	if contactActive() {
-		if v.Layer==oldLayer {refreshContact();redraw();return}
-		closeContact()
+		refreshContact();redraw();return
 	}
 	clearTiles()
 	schedule()
