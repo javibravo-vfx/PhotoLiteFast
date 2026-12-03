@@ -17,6 +17,41 @@ var formatLooks = [2]colorLook{autoViewerLook(), autoViewerLook()}
 func lookForPath(path string) colorLook {
 	return formatLooks[formatLookIndex(path)]
 }
+var showEXROverscan bool
+func isEXR(path string) bool { return strings.HasSuffix(strings.ToLower(path), ".exr") }
+func toggleEXROverscan() {
+	if !isEXR(current) || reviewMode { return }
+	showEXROverscan = !showEXROverscan
+	inspectSample = pixelReadout{}
+	clearTiles()
+	displayed = ""
+	resetZoom()
+}
+func exrWindowInfo(l *linearImage) string {
+	if l == nil || !l.DataWindow.valid() { return "" }
+	d, f := l.DataWindow, l.DisplayWindow
+	return fmt.Sprintf("Display Window: %d × %d (%d, %d)\nData Window: %d × %d (%d, %d)", f.W, f.H, f.X, f.Y, d.W, d.H, d.X, d.Y)
+}
+func exrFrame(p *pixels, d rectF) (rectF, bool) {
+	if p == nil || p.linear == nil { return rectF{}, false }
+	v, f := p.linear.ViewWindow, p.linear.DisplayWindow
+	if !v.valid() || !f.valid() || v == f { return rectF{}, false }
+	sx, sy := (d.R-d.L)/float32(v.W), (d.B-d.T)/float32(v.H)
+	return rectF{d.L+float32(f.X-v.X)*sx, d.T+float32(f.Y-v.Y)*sy, d.L+float32(f.X-v.X+f.W)*sx, d.T+float32(f.Y-v.Y+f.H)*sy}, true
+}
+func drawEXRFrameGPU(p *pixels, d rectF) {
+	r, ok := exrFrame(p, d)
+	if !ok { return }
+	c := rgba(uint32(rgb(36,199,230)), 1)
+	var b uintptr
+	if failed(com(target, 8, ptr(&c), 0, ptr(&b))) || b == 0 { return }
+	defer com(b, 2)
+	com(target, 16, ptr(&r), b, f32(1.5), 0)
+}
+func drawEXRFrameCPU(dc uintptr, p *pixels, d rectF) {
+	r, ok := exrFrame(p, d)
+	if ok { stroke(dc, R(int(r.L), int(r.T), int(r.R-r.L), int(r.B-r.T)), rgb(36,199,230)) }
+}
 var inspectColor bool
 var sdrChannel = "RGB"
 
@@ -59,6 +94,7 @@ func req(path string, full bool) request {
 	r := request{path: path, full: full}
 	if isHDR(path) {
 		r.look = resolvedLookForPath(path, lookForPath(path))
+		r.overscan = isEXR(path) && showEXROverscan && !reviewMode
 	} else if sdrChannel != "RGB" {
 		r.look.Channel = sdrChannel
 	}
@@ -79,9 +115,9 @@ func decodeColor(q request, limit, maxW, maxH int) *pixels {
 	var l *linearImage
 	var e error
 	if strings.HasSuffix(strings.ToLower(q.path), ".exr") {
-		l, e = readEXR(q.path, limit, maxW, maxH, q.look.Layer)
+		l, e = readEXR(q.path, limit, maxW, maxH, q.look.Layer, q.overscan)
 		if e != nil {
-			l, e = readEXRCore(q.path, limit, maxW, maxH, q.look.Layer)
+			l, e = readEXRCore(q.path, limit, maxW, maxH, q.look.Layer, q.overscan)
 		}
 	} else {
 		l, e = readHDR(q.path, limit, maxW, maxH)
@@ -235,6 +271,14 @@ func colorMenu() {
 			add(a, v, p.linear.Layer == v, func() { k := look; k.Layer = v; changeLook(k) })
 		}
 	}
+	if isEXR(current) {
+		if !reviewMode { add(m, "Overscan (O)", showEXROverscan, toggleEXROverscan) }
+		add(m, "EXR window metadata", false, func() {
+			if p := hdrImage(); p != nil && p.linear != nil {
+				call(user, "MessageBoxW", hwnd, u(exrWindowInfo(p.linear)), u("EXR windows"), 0)
+			}
+		})
+	}
 	add(m, "Pixel inspector (source values)", inspectColor, toggleInspector)
 	add(m, "Reset color settings", false, func() { changeLook(autoViewerLook()) })
 	add(m, "ACES license / reference", false, func() { call(user, "MessageBoxW", hwnd, u(acesLicense), u("ACES 1.x reference implementation"), 0) })
@@ -327,7 +371,7 @@ func pBytes(p *pixels) int64 {
 }
 func cachedLinear(q request) *linearImage {
 	for k, p := range cache {
-		if k.path == q.path && k.full == q.full && p.linear != nil && k.look.Layer == q.look.Layer {
+		if k.path == q.path && k.full == q.full && p.linear != nil && k.look.Layer == q.look.Layer && k.overscan == q.overscan {
 			return p.linear
 		}
 	}
@@ -337,7 +381,7 @@ func oldPreview(path string) (request, *pixels) {
 	var q request
 	var best uint64
 	for k, p := range cache {
-		if k.path == path && !k.full && p != nil && touched[k] >= best {
+		if k.path == path && !k.full && k.overscan == req(path, false).overscan && p != nil && touched[k] >= best {
 			q = k
 			best = touched[k]
 		}
