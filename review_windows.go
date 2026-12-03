@@ -112,6 +112,10 @@ func toggleReview() {
 	selectedGroup = nil
 	reviewMode = !reviewMode
 	if reviewMode {
+		// Review coordinates are relative to the Display Window, never overscan.
+		showEXROverscan = false
+		clearTiles()
+		displayed = ""
 		doc()
 	} else {
 		reviewView.hide()
@@ -945,7 +949,7 @@ func exportReviewFormat(copyToClipboard bool, format reviewExport) {
 	}
 	path := current
 	var marks []mark
-	if d := doc(); d != nil {
+	if d := doc(); d != nil && !req(current, false).overscan {
 		marks = snapshot(d.Marks)
 	}
 	dest := ""
