@@ -17,6 +17,10 @@ func makeViewerLayout(w int, hdr, inspector bool, panorama ...bool) viewerLayout
 	x := 165
 	if hdr {
 		l.layer = hdrBox{x, 8, 124, 28}
+		if len(panorama)>1 && panorama[1] {
+			l.layer.w=89
+			l.contact=hdrBox{x+95,8,29,28}
+		}
 		x += 132
 	}
 	l.review = hdrBox{x, 8, 29, 28}
