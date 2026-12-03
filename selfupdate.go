@@ -25,7 +25,7 @@ const updateMaxZIP int64 = 128<<20
 const updateMaxExpanded uint64 = 256<<20
 var updateVersionPattern = regexp.MustCompile(`^v?(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$`)
 var updateDLLPattern = regexp.MustCompile(`(?i)^(OpenEXRCore|Imath)[a-z0-9_.-]*\.dll$`)
-var updateLicensePattern = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(txt|md)$`)
+
 
 type updateAsset struct {
 	Name string `json:"name"`
@@ -127,7 +127,7 @@ func updatePackagePath(name string) (string,bool) {
 	p:=strings.TrimPrefix(name,"PhotoLiteFast/")
 	switch p {case "PhotoLiteFast.exe","README.txt","ACES-LICENSE.txt","PORTABLE.txt":return p,true}
 	if updateDLLPattern.MatchString(p){return p,true}
-	if strings.HasPrefix(p,"licenses/")&&updateLicensePattern.MatchString(strings.TrimPrefix(p,"licenses/")){return p,true}
+	switch p {case "licenses/OpenEXR-LICENSE.md","licenses/OpenEXR-PATENTS.txt","licenses/libdeflate-LICENSE.txt","licenses/OpenJPH-LICENSE.txt","licenses/zstd-LICENSE.txt","licenses/Imath-LICENSE.txt":return p,true}
 	return "",false
 }
 func extractUpdateZIP(file,dest string) ([]string,error) {
@@ -183,6 +183,8 @@ func installUpdateFiles(dest,source,backup string,paths []string,validate func(s
 		p:=filepath.Join(dest,filepath.FromSlash(rel))
 		if e:=validate(filepath.Dir(p));e!=nil{return nil,e}
 		if e:=validate(p);e!=nil{return nil,e}
+		if st,e:=os.Lstat(p);e==nil&&!st.Mode().IsRegular(){return nil,errors.New("destination is not a regular file") }else if e!=nil&&!os.IsNotExist(e){return nil,e}
+		if st,e:=os.Lstat(filepath.Dir(p));e==nil&&!st.IsDir(){return nil,errors.New("destination parent is not a directory")}else if e!=nil&&!os.IsNotExist(e){return nil,e}
 	}
 	if e:=os.Mkdir(backup,0700);e!=nil{return nil,e}
 	var moves []updateMove
