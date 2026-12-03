@@ -26,13 +26,15 @@ func makeViewerLayout(w int, hdr, inspector bool) viewerLayout {
 	if hdr {
 		l.reset = hdrBox{x, 8, 29, 28}
 		x += 37
+		l.panorama = hdrBox{x,8,29,28}
+		x += 35
 	}
 	l.full = hdrBox{w - 37, 8, 29, 28}
 	if hdr {
 		l.display = hdrBox{w - 237, 8, 192, 28}
 		left, right := x+10, l.display.x-16
 		y := 2
-		if right-left < 420 {
+		if right-left < 385 {
 			v.topH = 76
 			left = 12
 			right = w - 12
