@@ -1,3 +1,11 @@
+V0.38.0 — INTEGRATED HDRI 360° VIEWER
+- View 2:1 equirectangular HDR and EXR environments in an interactive spherical viewport.
+- Toggle the panorama using the antialiased globe icon or context menu; Esc restores the original 2D view.
+- Drag to look around, scroll to adjust the field of view and double-click the middle button to reset the camera.
+- Reuse the existing exposure, gamma, saturation, input and display controls in panorama mode.
+- Initialize OpenGL only when requested, repaint on demand and release panorama textures and context on exit.
+- Keep the portable package free of new third-party dependencies; limit panorama textures to 4096 × 2048.
+
 V0.37.0 — EXR OVERSCAN, REVIEW CROP AND VFX NAVIGATION
 - Respect OpenEXR Display Window and Data Window, including offset and overscan pixels.
 - Toggle overscan with O or the footer button without changing the zoom or image framing; show a thin display frame and window dimensions.
