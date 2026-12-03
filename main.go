@@ -232,7 +232,7 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 			var pts []point
 			for i:=0;i<=32;i++ {
 				a:=float64(i)*2*math.Pi/32
-				pts=append(pts,point{int32(x+int(math.Round(rx*float64(S(1))*math.Cos(a)))),int32(y+int(math.Round(float64(S(9))*math.Sin(a))))})
+				pts=append(pts,point{int32(x+int(math.Round(rx*float64(dpi)/96*math.Cos(a)))),int32(y+int(math.Round(float64(S(9))*math.Sin(a))))})
 			}
 			penLine(dc,c,1,pts...)
 		}
@@ -1461,10 +1461,10 @@ func contextMenu(l uintptr) {
 		flags = 1
 	}
 	call(user, "AppendMenuW", menu, flags, 1, u("Copy image\tCtrl+C"))
-	if !reviewMode {
+	if !reviewMode && !panoramaActive() {
 		call(user, "AppendMenuW", menu, flags, 13, u("Move to Recycle Bin\tDel"))
 	}
-	if d := activeDoc(); d != nil && len(d.Marks) > 0 {
+	if d := activeDoc(); !panoramaActive() && d != nil && len(d.Marks) > 0 {
 		fl := uintptr(0)
 		if reviewBusy || copyBusy {
 			fl = 1
@@ -1517,22 +1517,26 @@ func contextMenu(l uintptr) {
 		}
 	}
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
-	flags = 0
-	if fitEnabled {
-		flags = 8
+	if panoramaActive() {
+		call(user,"AppendMenuW",menu,0,18,u("Reset 360° camera"))
+	} else {
+		flags = 0
+		if fitEnabled {
+			flags = 8
+		}
+		call(user, "AppendMenuW", menu, flags, 2, u("Fit to window\tF"))
+		flags = 0
+		if actualEnabled {
+			flags = 8
+		}
+		if currentPixels() == nil {
+			flags |= 1
+		}
+		call(user, "AppendMenuW", menu, flags, 3, u("Actual size (1:1)\tCtrl+1"))
+		flags = 0
+		if freePan { flags = 8 }
+		call(user, "AppendMenuW", menu, flags, 16, u("Free pan (middle / right drag)"))
 	}
-	call(user, "AppendMenuW", menu, flags, 2, u("Fit to window\tF"))
-	flags = 0
-	if actualEnabled {
-		flags = 8
-	}
-	if currentPixels() == nil {
-		flags |= 1
-	}
-	call(user, "AppendMenuW", menu, flags, 3, u("Actual size (1:1)\tCtrl+1"))
-	flags = 0
-	if freePan { flags = 8 }
-	call(user, "AppendMenuW", menu, flags, 16, u("Free pan (middle / right drag)"))
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	call(user, "AppendMenuW", menu, 0, 15, u("About Photo Lite Fast..."))
 	switch call(user, "TrackPopupMenu", menu, 0x100|0x80|2, n(int(p.X)), n(int(p.Y)), 0, hwnd, 0) {
@@ -1572,6 +1576,8 @@ func contextMenu(l uintptr) {
 		redraw()
 	case 17:
 		openPanorama()
+	case 18:
+		if panoramaActive() {pano.reset()}
 	}
 }
 func openDialog() {
