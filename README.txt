@@ -1,3 +1,11 @@
+V0.40.0 — PORTABLE IN-APP UPDATES
+- Check for stable updates directly from the context menu using the official GitHub releases.
+- Enable optional daily update checks; disabled by default and scheduled after startup.
+- Display the installed version, available version and release notes before downloading.
+- Verify the official portable ZIP size, SHA-256 and permitted package paths.
+- Update the executable and bundled libraries after the viewer closes, with backups and rollback on replacement failure.
+- Preserve portable preferences and review files, and reopen the current image after updating.
+
 V0.39.0 — EXR MULTICHANNEL CONTACT SHEET
 - View multichannel EXR AOVs in an on-demand contact sheet within the existing viewport.
 - Toggle the mode using the new antialiased grid icon; Esc returns to the normal viewer.
