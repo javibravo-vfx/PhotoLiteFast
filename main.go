@@ -1765,7 +1765,8 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		case 0x201:
 			call(user,"SetFocus",h)
 			contactSelect(xy(l));return 0
-		case 0x203,0x207,0x208,0x209,0x200: return 0
+		case 0x203,0x204,0x206,0x207,0x208,0x209,0x200: return 0
+		case 0x205: return call(user,"DefWindowProcW",h,m,w,l)
 		case 0x20a:
 			contactWheel(w);return 0
 		case 0x100:
