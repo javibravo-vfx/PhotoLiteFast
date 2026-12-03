@@ -1170,7 +1170,7 @@ func renderGPU() bool {
 			}
 		}
 		if drew && q.path == current {
-			if q.overscan { drawEXRFrameGPU(p, d) } else if !showEXROverscan || reviewMode { overlay(p, d); drawCropGPU(p,d) }
+			if q.overscan { drawEXRFrameGPU(p, d) } else if !isEXR(current) || !showEXROverscan || reviewMode { overlay(p, d); drawCropGPU(p,d) }
 		}
 		if cropped && q.path == current { com(target,46) }
 	}
