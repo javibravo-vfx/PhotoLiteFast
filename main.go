@@ -676,10 +676,11 @@ func fit(p *pixels) float64 {
 	if p == nil {
 		return 1
 	}
+	w,h := viewAnchorSize(p)
 	if hdrFillEnabled {
-		return fillScale(cw, ch, p.origW, p.origH)
+		return fillScale(cw, ch, w, h)
 	}
-	return fitScale(cw, ch, p.origW, p.origH, fitEnabled)
+	return fitScale(cw, ch, w, h, fitEnabled)
 }
 func scale(p *pixels) float64 {
 	if actualEnabled {
@@ -785,7 +786,7 @@ func handleResults() {
 				displayed = current
 				if isHDR(current) {
 					for k := range cache {
-						if k.path == current && k.full == r.req.full && k != r.req && k.look.Layer == r.req.look.Layer {
+						if k.path == current && k.full == r.req.full && k != r.req && k.look.Layer == r.req.look.Layer && k.overscan == r.req.overscan {
 							remove(k)
 						}
 					}
@@ -1035,7 +1036,9 @@ func upload(q request, p *pixels) uintptr {
 func imageRect(p *pixels) rectF {
 	s := scale(p)
 	w, h := float64(p.origW)*s, float64(p.origH)*s
-	x, y := (float64(cw)-w)/2+panX, (float64(ch)-h)/2+panY
+	aw,ah := viewAnchorSize(p)
+	ox,oy := viewAnchorOffset(p)
+	x, y := (float64(cw)-float64(aw)*s)/2+panX-float64(ox)*s, (float64(ch)-float64(ah)*s)/2+panY-float64(oy)*s
 	if math.Abs(s-1) < 1e-9 {
 		x = math.Round(x)
 		y = math.Round(y)
@@ -1141,6 +1144,8 @@ func renderGPU() bool {
 	com(target, 47, ptr(&color[0]))
 	if p != nil {
 		d := imageRect(p)
+		clip, cropped := appliedCropScreen(p,d)
+		if cropped && q.path == current { com(target,45,ptr(&clip),1) }
 		if q == req(current, false) && wantFull(p) {
 			fq := req(current, true)
 			if full := cache[fq]; full != nil {
@@ -1159,15 +1164,15 @@ func renderGPU() bool {
 			clearTiles()
 		}
 		if !drew && !fullFailed {
-			com(target, 47, ptr(&color[0]))
 			if t := upload(q, p); t != 0 {
 				drawBitmap(t, &d)
 				drew = true
 			}
 		}
 		if drew && q.path == current {
-			if q.overscan { drawEXRFrameGPU(p, d) } else { overlay(p, d); drawCropGPU(p,d) }
+			if q.overscan { drawEXRFrameGPU(p, d) } else if !showEXROverscan || reviewMode { overlay(p, d); drawCropGPU(p,d) }
 		}
+		if cropped && q.path == current { com(target,46) }
 	}
 	hr := com(target, 49, 0, 0)
 	if failed(hr) {
@@ -1214,6 +1219,13 @@ func renderCPU(dc uintptr) {
 		}
 	}
 	d := imageRect(p)
+	if clip,ok := appliedCropScreen(p,d); ok && q.path == current {
+		state := call(gdi,"SaveDC",dc)
+		if state != 0 {
+			defer call(gdi,"RestoreDC",dc,state)
+			call(gdi,"IntersectClipRect",dc,n(int(clip.L)),n(int(clip.T)),n(int(clip.R)),n(int(clip.B)))
+		}
+	}
 	bi := bitmapInfo{Size: 40, Width: int32(p.w), Height: -int32(p.h), Planes: 1, BitCount: 32}
 	call(gdi, "SetStretchBltMode", dc, 4)
 	call(gdi, "StretchDIBits", dc, n(int(d.L)), n(int(d.T)), n(int(d.R-d.L)), n(int(d.B-d.T)), 0, 0, n(p.w), n(p.h), uintptr(unsafe.Pointer(&p.data[0])), ptr(&bi), 0, 0x00cc0020)
@@ -1276,8 +1288,9 @@ func clampPan() {
 		return
 	}
 	s := scale(p)
-	mx := math.Max(0, (float64(p.origW)*s-float64(cw))/2)
-	my := math.Max(0, (float64(p.origH)*s-float64(ch))/2)
+	aw,ah := viewAnchorSize(p)
+	mx := math.Max(0, (float64(aw)*s-float64(cw))/2)
+	my := math.Max(0, (float64(ah)*s-float64(ch))/2)
 	panX = clamp(panX, -mx, mx)
 	panY = clamp(panY, -my, my)
 }
