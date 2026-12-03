@@ -22,9 +22,10 @@ func toggleEXROverscan() {
 	if !isEXR(current) || reviewMode { return }
 	showEXROverscan = !showEXROverscan
 	inspectSample = pixelReadout{}
+	// Fit and pan are anchored to the Display Window, independent of overscan.
 	clearTiles()
-	displayed = ""
-	resetZoom()
+	schedule()
+	redraw()
 }
 func exrWindowInfo(l *linearImage) string {
 	if l == nil || !l.DataWindow.valid() { return "" }
@@ -34,7 +35,7 @@ func exrWindowInfo(l *linearImage) string {
 func exrFrame(p *pixels, d rectF) (rectF, bool) {
 	if p == nil || p.linear == nil { return rectF{}, false }
 	v, f := p.linear.ViewWindow, p.linear.DisplayWindow
-	if !v.valid() || !f.valid() || v == f { return rectF{}, false }
+	if !v.valid() || !f.valid() { return rectF{}, false }
 	sx, sy := (d.R-d.L)/float32(v.W), (d.B-d.T)/float32(v.H)
 	return rectF{d.L+float32(f.X-v.X)*sx, d.T+float32(f.Y-v.Y)*sy, d.L+float32(f.X-v.X+f.W)*sx, d.T+float32(f.Y-v.Y+f.H)*sy}, true
 }
@@ -45,7 +46,7 @@ func drawEXRFrameGPU(p *pixels, d rectF) {
 	var b uintptr
 	if failed(com(target, 8, ptr(&c), 0, ptr(&b))) || b == 0 { return }
 	defer com(b, 2)
-	com(target, 16, ptr(&r), b, f32(1.5), 0)
+	com(target, 16, ptr(&r), b, f32(1), 0)
 }
 func drawEXRFrameCPU(dc uintptr, p *pixels, d rectF) {
 	r, ok := exrFrame(p, d)
@@ -380,7 +381,7 @@ func oldPreview(path string) (request, *pixels) {
 	var q request
 	var best uint64
 	for k, p := range cache {
-		if k.path == path && !k.full && k.overscan == req(path, false).overscan && p != nil && touched[k] >= best {
+		if k.path == path && !k.full && p != nil && touched[k] >= best {
 			q = k
 			best = touched[k]
 		}
