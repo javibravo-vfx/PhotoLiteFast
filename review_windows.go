@@ -149,6 +149,11 @@ func screenToMark(pt point, allowOutside bool) (reviewPoint, bool) {
 	r := imageRect(p)
 	s := scale(p)
 	x, y := (float64(pt.X)-float64(r.L))/s, (float64(pt.Y)-float64(r.T))/s
+	if r := visibleCrop(p); !r.Empty() {
+		if !allowOutside && (x < float64(r.Min.X) || y < float64(r.Min.Y) || x > float64(r.Max.X) || y > float64(r.Max.Y)) { return reviewPoint{},false }
+		x = clamp(x,float64(r.Min.X),float64(r.Max.X))
+		y = clamp(y,float64(r.Min.Y),float64(r.Max.Y))
+	}
 	if !allowOutside && (x < 0 || y < 0 || x > float64(p.origW) || y > float64(p.origH)) {
 		return reviewPoint{}, false
 	}
