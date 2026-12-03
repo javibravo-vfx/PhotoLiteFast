@@ -68,13 +68,15 @@ func layoutReviewPanels() {
 	dock := reviewMode && !fullscreen
 	// Left rail, right inspector; utilities float in the top edge of the canvas.
 	toolW := S(36)
-	toolH := S(286)
+	toolH := S(314)
 	rightW := S(174)
 	avail := height - top - bottom
 	placePanel(reviewToolbar, R(S(6), top+S(6), toolW, toolH), dock)
 	showProps := dock && reviewTool != "hand" && (reviewTool != "pan" || selectedIndex >= 0)
 	ph := S(232)
-	if reviewTool == "eraser" {
+	if reviewTool == "crop" {
+		ph = S(135)
+	} else if reviewTool == "eraser" {
 		ph = S(100)
 	} else if reviewTool == "text" || reviewTool == "pin" {
 		ph = S(258)
@@ -170,7 +172,7 @@ func paintPanel(h, dc uintptr) {
 	}
 	switch h {
 	case reviewToolbar:
-		tools := []struct{ k, i, tip, key string }{{"hand", "rvhand", "Hand / pan (Space or H)", "H"}, {"pan", "rvpan", "Selection / drag to select multiple (V)", "V"}, {"box", "rvbox", "Rectangle (R)", "R"}, {"ellipse", "rvellipse", "Ellipse (O)", "O"}, {"arrow", "rvarrow", "Arrow (A); drag middle handle to curve", "A"}, {"line", "rvline", "Line (L)", "L"}, {"pen", "rvpen", "Draw (B)", "B"}, {"text", "rvtext", "Text (T)", "T"}, {"pin", "rvpin", "Numbered note (N)", "N"}, {"eraser", "rveraser", "Eraser (X); drag to erase", "X"}}
+		tools := []struct{ k, i, tip, key string }{{"hand", "rvhand", "Hand / pan (Space or H)", "H"}, {"pan", "rvpan", "Selection / drag to select multiple (V)", "V"}, {"box", "rvbox", "Rectangle (R)", "R"}, {"ellipse", "rvellipse", "Ellipse (O)", "O"}, {"arrow", "rvarrow", "Arrow (A); drag middle handle to curve", "A"}, {"line", "rvline", "Line (L)", "L"}, {"pen", "rvpen", "Draw (B)", "B"}, {"text", "rvtext", "Text (T)", "T"}, {"pin", "rvpin", "Numbered note (N)", "N"}, {"eraser", "rveraser", "Eraser (X); drag to erase", "X"}, {"crop", "rvcrop", "Crop export region (K)", "K"}}
 		for i, t := range tools {
 			x := S(3)
 			y := S(3 + i*28)
@@ -178,6 +180,14 @@ func paintPanel(h, dc uintptr) {
 			panelButton(h, dc, r, "rvtool:"+t.k, t.i, "", t.tip, en, reviewTool == t.k)
 		}
 	case reviewProperties:
+		if reviewTool == "crop" {
+			panelLabel(dc, 7, "Crop")
+			text(dc, R(S(10),S(30),S(154),S(22)), cropSizeText(), fg, smallFont, 0)
+			panelButton(h,dc,R(S(10),S(56),S(75),S(28)),"rvcropapply","","Apply","Apply crop (Enter)",en && !cropDraft.Empty(),false)
+			panelButton(h,dc,R(S(89),S(56),S(75),S(28)),"rvcropcancel","","Cancel","Cancel crop (Esc)",true,false)
+			panelButton(h,dc,R(S(10),S(90),S(154),S(28)),"rvcropreset","","Reset crop","Restore full image",!cropRegion().Empty(),false)
+			break
+		}
 		if reviewTool == "eraser" {
 			panelLabel(dc, 7, "Eraser mode")
 			panelButton(h, dc, R(S(10), S(30), S(75), S(28)), "rveraseobject", "", "Object", "Erase whole annotations on release", en, !eraseSegments)
@@ -298,7 +308,7 @@ func paintPanel(h, dc uintptr) {
 			x += bw + 2
 		}
 		fill(dc, R(S(192), S(7), 1, S(20)), rvBorder)
-		can := en && !reviewBusy && !copyBusy
+		can := en && !reviewBusy && !copyBusy && reviewTool != "crop"
 		exportPanelButton(h, dc, 200, 53, "rvexportpng", "PNG", "Export PNG - original resolution", can)
 		exportPanelButton(h, dc, 258, 53, "rvexportjpg", "JPG", "Export JPG - original resolution", can)
 		exportPanelButton(h, dc, 316, 73, "rvexport4k", "JPG 4K", "Export JPG - max 3840 × 2160", can)
