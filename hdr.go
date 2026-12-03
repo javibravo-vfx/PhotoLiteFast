@@ -23,6 +23,7 @@ type linearImage struct {
 	Layers              []string
 	HasAlpha            bool
 	ColorSource         string
+	DataWindow, DisplayWindow, ViewWindow exrWindow
 }
 type colorLook struct {
 	Input, View, Channel, Layer string

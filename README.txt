@@ -1,3 +1,11 @@
+V0.37.0 — EXR OVERSCAN, REVIEW CROP AND VFX NAVIGATION
+- Respect OpenEXR Display Window and Data Window, including offset and overscan pixels.
+- Toggle overscan with O or the footer button without changing the zoom or image framing; show a thin display frame and window dimensions.
+- Export PNG, JPG and bounded 4K JPG without requiring annotations.
+- Add session-local, non-destructive review crop (K), adjustable handles, Apply and Reset crop.
+- Enable free pan with middle or right mouse drag; double middle click centers without changing zoom. Toggle free pan in the context menu.
+- Simplify the color context menu and refine footer metadata spacing and contrast.
+
 V0.36.2 — DARK STARTUP WITHOUT WHITE FLASH
 - Initialize the existing dark backgrounds before the first visible paint.
 - Preserve the native title bar, colors, rendering and navigation.

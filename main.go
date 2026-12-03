@@ -36,6 +36,9 @@ var (
 	panX, panY                      float64
 	dragging                        bool
 	dragButton                      uintptr
+	freePan                         = true
+	rightPanMoved                   bool
+	rightPanStart                   point
 	fitEnabled, hdrFillEnabled      bool
 	actualEnabled                   bool
 	savedZoom, savedPanX, savedPanY float64
@@ -245,6 +248,9 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 		l(p(-3, -7), p(-3, 7))
 		l(p(-6, 7), p(0, 7))
 		l(p(1, 7), p(3, 2), p(7, -2), p(10, 1), p(6, 5), p(1, 7))
+	case "rvcrop":
+		l(p(-5,-9), p(-5,5), p(9,5))
+		l(p(-9,-5), p(5,-5), p(5,9))
 	case "rvbox":
 		box(-8, -7, 16, 14)
 	case "rvellipse":
@@ -445,6 +451,7 @@ type request struct {
 	path string
 	full bool
 	look colorLook
+	overscan bool
 }
 type result struct {
 	req          request
@@ -605,7 +612,7 @@ func launch(q request) {
 	}
 	if isHDR(q.path) && linear == nil {
 		for k := range jobs {
-			if k.path == q.path && k.full == q.full && k.look.Layer == q.look.Layer {
+			if k.path == q.path && k.full == q.full && k.look.Layer == q.look.Layer && k.overscan == q.overscan {
 				return
 			}
 		}
@@ -672,10 +679,11 @@ func fit(p *pixels) float64 {
 	if p == nil {
 		return 1
 	}
+	w,h := viewAnchorSize(p)
 	if hdrFillEnabled {
-		return fillScale(cw, ch, p.origW, p.origH)
+		return fillScale(cw, ch, w, h)
 	}
-	return fitScale(cw, ch, p.origW, p.origH, fitEnabled)
+	return fitScale(cw, ch, w, h, fitEnabled)
 }
 func scale(p *pixels) float64 {
 	if actualEnabled {
@@ -781,7 +789,7 @@ func handleResults() {
 				displayed = current
 				if isHDR(current) {
 					for k := range cache {
-						if k.path == current && k.full == r.req.full && k != r.req && k.look.Layer == r.req.look.Layer {
+						if k.path == current && k.full == r.req.full && k != r.req && k.look.Layer == r.req.look.Layer && k.overscan == r.req.overscan {
 							remove(k)
 						}
 					}
@@ -851,6 +859,7 @@ func showPath(path string) {
 	if pendingDeletes[docKey(path)] {
 		return
 	}
+	if reviewTool == "crop" { finishCrop(false) }
 	finishInline(true)
 	cancelMark()
 	selectedIndex = -1
@@ -1030,7 +1039,9 @@ func upload(q request, p *pixels) uintptr {
 func imageRect(p *pixels) rectF {
 	s := scale(p)
 	w, h := float64(p.origW)*s, float64(p.origH)*s
-	x, y := (float64(cw)-w)/2+panX, (float64(ch)-h)/2+panY
+	aw,ah := viewAnchorSize(p)
+	ox,oy := viewAnchorOffset(p)
+	x, y := (float64(cw)-float64(aw)*s)/2+panX-float64(ox)*s, (float64(ch)-float64(ah)*s)/2+panY-float64(oy)*s
 	if math.Abs(s-1) < 1e-9 {
 		x = math.Round(x)
 		y = math.Round(y)
@@ -1136,6 +1147,8 @@ func renderGPU() bool {
 	com(target, 47, ptr(&color[0]))
 	if p != nil {
 		d := imageRect(p)
+		clip, cropped := appliedCropScreen(p,d)
+		if cropped && q.path == current { com(target,45,ptr(&clip),1) }
 		if q == req(current, false) && wantFull(p) {
 			fq := req(current, true)
 			if full := cache[fq]; full != nil {
@@ -1154,15 +1167,15 @@ func renderGPU() bool {
 			clearTiles()
 		}
 		if !drew && !fullFailed {
-			com(target, 47, ptr(&color[0]))
 			if t := upload(q, p); t != 0 {
 				drawBitmap(t, &d)
 				drew = true
 			}
 		}
 		if drew && q.path == current {
-			overlay(p, d)
+			if q.overscan { drawEXRFrameGPU(p, d) } else if !isEXR(current) || !showEXROverscan || reviewMode { overlay(p, d); drawCropGPU(p,d) }
 		}
+		if cropped && q.path == current { com(target,46) }
 	}
 	hr := com(target, 49, 0, 0)
 	if failed(hr) {
@@ -1209,17 +1222,26 @@ func renderCPU(dc uintptr) {
 		}
 	}
 	d := imageRect(p)
+	if clip,ok := appliedCropScreen(p,d); ok && q.path == current {
+		state := call(gdi,"SaveDC",dc)
+		if state != 0 {
+			defer call(gdi,"RestoreDC",dc,state)
+			call(gdi,"IntersectClipRect",dc,n(int(clip.L)),n(int(clip.T)),n(int(clip.R)),n(int(clip.B)))
+		}
+	}
 	bi := bitmapInfo{Size: 40, Width: int32(p.w), Height: -int32(p.h), Planes: 1, BitCount: 32}
 	call(gdi, "SetStretchBltMode", dc, 4)
 	call(gdi, "StretchDIBits", dc, n(int(d.L)), n(int(d.T)), n(int(d.R-d.L)), n(int(d.B-d.T)), 0, 0, n(p.w), n(p.h), uintptr(unsafe.Pointer(&p.data[0])), ptr(&bi), 0, 0x00cc0020)
 	runtime.KeepAlive(p)
-	if q.path == current && annotationsVisible() {
+	if q.path == current && q.overscan { drawEXRFrameCPU(dc, p, d) }
+	if q.path == current && !q.overscan && annotationsVisible() {
 		overlayCPU(dc, p, d)
 		if reviewMode {
 			drawMultiCPU(dc, d, p)
 			drawInlineCPU(dc, d, p)
 		}
 	}
+	if q.path == current && !q.overscan { drawCropCPU(dc,p,d) }
 }
 
 func resizeCanvas() {
@@ -1264,16 +1286,32 @@ func zoomAt(v float64, pt point) {
 	redraw()
 }
 func clampPan() {
+	// VFX navigation: the canvas is a free workspace, even below fit size.
+	// Double middle click always provides a way back to the image center.
+	if freePan { return }
 	p := currentPixels()
 	if p == nil {
 		return
 	}
 	s := scale(p)
-	mx := math.Max(0, (float64(p.origW)*s-float64(cw))/2)
-	my := math.Max(0, (float64(p.origH)*s-float64(ch))/2)
+	aw,ah := viewAnchorSize(p)
+	mx := math.Max(0, (float64(aw)*s-float64(cw))/2)
+	my := math.Max(0, (float64(ah)*s-float64(ch))/2)
 	panX = clamp(panX, -mx, mx)
 	panY = clamp(panY, -my, my)
 }
+func centerImage() {
+	panX, panY = 0, 0
+	// Keep zoom, Fit/Fill and 1:1 exactly as they were.
+	if canvas != 0 { call(user, "InvalidateRect", canvas, 0, 0) }
+}
+
+func rightPanPassedThreshold(start, at point, threshold int) bool {
+	dx, dy := int64(at.X)-int64(start.X), int64(at.Y)-int64(start.Y)
+	t := int64(max(1, threshold))
+	return dx*dx+dy*dy >= t*t
+}
+
 func center() point { return point{int32(cw / 2), int32(ch / 2)} }
 func relativeZoom(p *pixels) float64 {
 	if p == nil {
@@ -1453,7 +1491,7 @@ func contextMenu(l uintptr) {
 		}
 	}
 	if isHDR(current) {
-		call(user, "AppendMenuW", menu, 0, 14, u("Color / exposure..."))
+		call(user, "AppendMenuW", menu, 0, 14, u("Color / image info..."))
 	}
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	flags = 0
@@ -1469,6 +1507,9 @@ func contextMenu(l uintptr) {
 		flags |= 1
 	}
 	call(user, "AppendMenuW", menu, flags, 3, u("Actual size (1:1)\tCtrl+1"))
+	flags = 0
+	if freePan { flags = 8 }
+	call(user, "AppendMenuW", menu, flags, 16, u("Free pan (middle / right drag)"))
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	call(user, "AppendMenuW", menu, 0, 15, u("About Photo Lite Fast..."))
 	switch call(user, "TrackPopupMenu", menu, 0x100|0x80|2, n(int(p.X)), n(int(p.Y)), 0, hwnd, 0) {
@@ -1502,6 +1543,10 @@ func contextMenu(l uintptr) {
 		colorMenu()
 	case 15:
 		showAbout()
+	case 16:
+		freePan = !freePan
+		clampPan()
+		redraw()
 	}
 }
 func openDialog() {
@@ -1598,6 +1643,10 @@ func key(v, l uintptr) {
 			return
 		}
 	}
+	if v == 0x4f && !reviewMode && isEXR(current) && call(user, "GetKeyState", 0x11)&0x8000 == 0 && call(user, "GetKeyState", 0x12)&0x8000 == 0 && call(user, "GetKeyState", 0x10)&0x8000 == 0 {
+		if l&(1<<30) == 0 { toggleEXROverscan() }
+		return
+	}
 	if colorKey(v) {
 		return
 	}
@@ -1666,6 +1715,10 @@ func drop(w uintptr) {
 func canvasProc(h, m, w, l uintptr) uintptr {
 	switch m {
 	case 0x20:
+		if dragging && l&0xffff == 1 && (dragButton == 0x207 || dragButton == 0x204 && rightPanMoved) {
+			call(user,"SetCursor",call(user,"LoadCursorW",0,32646))
+			return 1
+		}
 		if reviewMode && l&0xffff == 1 {
 			if reviewTool == "eraser" {
 				call(user, "SetCursor", reviewEraserCursor())
@@ -1698,16 +1751,55 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 	case 0x100:
 		key(w, l)
 		return 0
+	case 0x204, 0x206: // Right down / double down; distinguish a click from a drag.
+		if !freePan || currentPixels() == nil { break }
+		if dragging || cropDragging || draft != nil || erasing || marqueeActive || groupMoving || inlineSelecting { return 0 }
+		finishInline(true)
+		call(user,"SetFocus",h)
+		dragButton, dragging, rightPanMoved = 0x204, true, false
+		rightPanStart = xy(l)
+		last = rightPanStart
+		call(user,"SetCapture",h)
+		return 0
+	case 0x205: // Right up: a normal click opens the existing context menu.
+		if dragging && dragButton == 0x204 {
+			at := xy(l)
+			if rightPanMoved || rightPanPassedThreshold(rightPanStart,at,S(4)) {
+				rightPanMoved = true
+				panX += float64(at.X-last.X)
+				panY += float64(at.Y-last.Y)
+				call(user,"InvalidateRect",h,0,0)
+			}
+			moved := rightPanMoved
+			dragging, dragButton, rightPanMoved = false, 0, false
+			call(user,"ReleaseCapture")
+			if !moved {
+				// Let Windows synthesize WM_CONTEXTMENU for an ordinary click.
+				return call(user,"DefWindowProcW",h,m,w,l)
+			}
+			return 0
+		}
+		if dragging || cropDragging || draft != nil || erasing || marqueeActive || groupMoving || inlineSelecting { return 0 }
+		break
+	case 0x209: // Middle double click: re-center, never reset zoom.
+		if cropDragging || draft != nil || erasing || marqueeActive || groupMoving || inlineSelecting || (dragging && dragButton != 0x207) { return 0 }
+		if dragging {
+			dragging, dragButton = false, 0
+			call(user,"ReleaseCapture")
+		}
+		centerImage()
+		return 0
 	case 0x201, 0x207:
 		if m == 0x201 && inlineClick(xy(l)) {
 			return 0
 		}
 		finishInline(true)
 		call(user, "SetFocus", h)
+		if m == 0x201 && cropBegin(xy(l)) { return 0 }
 		if m == 0x201 && beginMark(xy(l)) {
 			return 0
 		}
-		if draft != nil || erasing || marqueeActive || groupMoving {
+		if draft != nil || erasing || marqueeActive || groupMoving || cropDragging {
 			return 0
 		}
 		if dragging {
@@ -1719,6 +1811,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		call(user, "SetCapture", h)
 		return 0
 	case 0x202, 0x208:
+		if m == 0x202 && cropDragging { cropEnd(xy(l)); return 0 }
 		if m == 0x202 && inlineSelecting {
 			inlineDrag(xy(l))
 			inlineSelecting = false
@@ -1771,6 +1864,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		toggleFull()
 		return 0
 	case 0x215:
+		if cropDragging { cropDragging = false; cropDraft = cropBefore; redraw() }
 		inlineSelecting = false
 		if marqueeActive || groupMoving {
 			cancelMultiDrag()
@@ -1787,8 +1881,17 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		}
 		dragging = false
 		dragButton = 0
+		rightPanMoved = false
 		return 0
+	case 0x1f: // WM_CANCELMODE
+		if dragging {
+			dragging, dragButton, rightPanMoved = false,0,false
+			call(user,"ReleaseCapture")
+			return 0
+		}
+		break
 	case 0x200:
+		if cropDragging { cropMove(xy(l)); return 0 }
 		if inspectColor && current != "" {
 			trackMouseLeave(h)
 		}
@@ -1813,6 +1916,11 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		}
 		if dragging {
 			p := xy(l)
+			if dragButton == 0x204 && !rightPanMoved {
+				if !rightPanPassedThreshold(rightPanStart,p,S(4)) { return 0 }
+				rightPanMoved = true
+				call(user,"SetCursor",call(user,"LoadCursorW",0,32646))
+			}
 			panX += float64(p.X - last.X)
 			panY += float64(p.Y - last.Y)
 			last = p
@@ -1828,6 +1936,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		contextMenu(l)
 		return 0
 	case 0x20a:
+		if cropDragging { return 0 }
 		if draft != nil || erasing || marqueeActive || groupMoving {
 			return 0
 		}

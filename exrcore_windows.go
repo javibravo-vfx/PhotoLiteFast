@@ -38,7 +38,7 @@ func loadCore() error {
 			return
 		}
 		coreProcs = map[string]*syscall.Proc{}
-		for _, name := range strings.Fields("start_read finish get_count get_storage get_channels get_data_window get_compression get_scanlines_per_chunk get_tile_sizes get_tile_counts read_scanline_chunk_info read_tile_chunk_info decoding_initialize decoding_choose_default_routines decoding_run decoding_destroy attr_get_chromaticities attr_get_int attr_get_string") {
+		for _, name := range strings.Fields("start_read finish get_count get_storage get_channels get_data_window get_display_window get_compression get_scanlines_per_chunk get_tile_sizes get_tile_counts read_scanline_chunk_info read_tile_chunk_info decoding_initialize decoding_choose_default_routines decoding_run decoding_destroy attr_get_chromaticities attr_get_int attr_get_string") {
 			p, e := core.FindProc("exr_" + name)
 			if e != nil {
 				coreErr = e
@@ -137,7 +137,7 @@ func coreChannels(ctx uintptr, part int) ([]exrChannel, error) {
 	}
 	return out, nil
 }
-func readEXRCore(path string, limit, mw, mh int, layer string) (*linearImage, error) {
+func readEXRCore(path string, limit, mw, mh int, layer string, overscan ...bool) (*linearImage, error) {
 	if e := loadCore(); e != nil {
 		return nil, e
 	}
@@ -197,7 +197,15 @@ func readEXRCore(path string, limit, mw, mh int, layer string) (*linearImage, er
 		return nil, e
 	}
 	ow, oh := int(box[2])-int(box[0])+1, int(box[3])-int(box[1])+1
-	w, h, e := linearSize(ow, oh, limit, mw, mh)
+	data := exrWindow{int(box[0]), int(box[1]), ow, oh}
+	if !data.valid() || ow > 200000 || oh > 200000 || int64(ow)*int64(oh) > 1000000000 { return nil, errors.New("invalid EXR data window") }
+	var db [4]int32
+	display := data
+	if e = coreCall("get_display_window", ctx, part, cptr(&db)); e != nil { return nil, e }
+	display = exrWindow{int(db[0]), int(db[1]), int(db[2])-int(db[0])+1, int(db[3])-int(db[1])+1}
+	if !display.valid() { display = data }
+	view := exrView(data, display, overscan)
+	w, h, e := linearSize(view.W, view.H, limit, mw, mh)
 	if e != nil {
 		return nil, e
 	}
@@ -233,12 +241,9 @@ func readEXRCore(path string, limit, mw, mh int, layer string) (*linearImage, er
 	if comp >= 0 && int(comp) < len(names) {
 		codec = names[comp]
 	}
-	l := &linearImage{W: w, H: h, OW: ow, OH: oh, Data: make([]float32, w*h*4), Space: space, ColorSource: source, Codec: codec, Layer: choice.label, HasAlpha: alpha}
+	l := &linearImage{W: w, H: h, OW: view.W, OH: view.H, DataWindow: data, DisplayWindow: display, ViewWindow: view, Data: make([]float32, w*h*4), Space: space, ColorSource: source, Codec: codec, Layer: choice.label, HasAlpha: alpha}
 	for _, v := range choices {
 		l.Layers = append(l.Layers, v.label)
-	}
-	for i := 3; i < len(l.Data); i += 4 {
-		l.Data[i] = 1
 	}
 	var temp []float32
 	decodeChunk := func(c *coreChunk, ox, oy int) error {
@@ -300,14 +305,14 @@ func readEXRCore(path string, limit, mw, mh int, layer string) (*linearImage, er
 		}
 		for y := 0; y < ch; y++ {
 			sy := oy + y
-			dy := sy * h / oh
-			if sy != (dy*oh+h-1)/h {
+			dy, keepY := sampleEXR(sy+data.Y-view.Y, view.H, h)
+			if !keepY {
 				continue
 			}
 			for x := 0; x < cw; x++ {
 				sx := ox + x
-				dx := sx * w / ow
-				if sx != (dx*ow+w-1)/w {
+				dx, keepX := sampleEXR(sx+data.X-view.X, view.W, w)
+				if !keepX {
 					continue
 				}
 				i := (y*cw + x) * 4

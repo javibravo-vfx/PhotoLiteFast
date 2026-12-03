@@ -107,11 +107,16 @@ func toggleReview() {
 		return
 	}
 	finishInline(true)
+	if reviewTool == "crop" { finishCrop(false) }
 	cancelMark()
 	selectedIndex = -1
 	selectedGroup = nil
 	reviewMode = !reviewMode
 	if reviewMode {
+		// Review coordinates are relative to the Display Window, never overscan.
+		showEXROverscan = false
+		clearTiles()
+		displayed = ""
 		doc()
 	} else {
 		reviewView.hide()
@@ -120,6 +125,7 @@ func toggleReview() {
 	call(user, "SetFocus", canvas)
 }
 func cancelMark() {
+	cancelCropDrag()
 	if marqueeActive || groupMoving {
 		cancelMultiDrag()
 	}
@@ -143,6 +149,11 @@ func screenToMark(pt point, allowOutside bool) (reviewPoint, bool) {
 	r := imageRect(p)
 	s := scale(p)
 	x, y := (float64(pt.X)-float64(r.L))/s, (float64(pt.Y)-float64(r.T))/s
+	if r := visibleCrop(p); !r.Empty() {
+		if !allowOutside && (x < float64(r.Min.X) || y < float64(r.Min.Y) || x > float64(r.Max.X) || y > float64(r.Max.Y)) { return reviewPoint{},false }
+		x = clamp(x,float64(r.Min.X),float64(r.Max.X))
+		y = clamp(y,float64(r.Min.Y),float64(r.Max.Y))
+	}
 	if !allowOutside && (x < 0 || y < 0 || x > float64(p.origW) || y > float64(p.origH)) {
 		return reviewPoint{}, false
 	}
@@ -460,6 +471,10 @@ func reviewKey(v, l uintptr) bool {
 		}
 		return false
 	}
+	if !ctrl && reviewTool == "crop" {
+		if v == 0x0d { finishCrop(true); return true }
+		if v == 0x1b { finishCrop(false); return true }
+	}
 	if !ctrl && v == 0x20 {
 		return true
 	}
@@ -526,7 +541,9 @@ func reviewKey(v, l uintptr) bool {
 		return false
 	}
 	tools := map[uintptr]string{0x56: "pan", 0x48: "hand", 0x42: "pen", 0x41: "arrow", 0x4c: "line", 0x52: "box", 0x4f: "ellipse", 0x54: "text", 0x4e: "pin", 0x58: "eraser"}
+	if !ctrl && v == 0x4b { reviewAction("rvtool:crop"); return true }
 	if t, ok := tools[v]; ok {
+		if reviewTool == "crop" { finishCrop(false) }
 		cancelMark()
 		selectedIndex = -1
 		selectedGroup = nil
@@ -541,6 +558,12 @@ func reviewAction(a string) bool {
 		return false
 	}
 	switch a {
+	case "rvcropapply":
+		finishCrop(true)
+	case "rvcropcancel":
+		finishCrop(false)
+	case "rvcropreset":
+		resetCrop()
 	case "rveraseobject":
 		eraseSegments = false
 	case "rverasesegment":
@@ -705,10 +728,12 @@ func reviewAction(a string) bool {
 				applySelection(func(m *mark) { m.Color = reviewColor })
 			}
 		} else if strings.HasPrefix(a, "rvtool:") {
+			if reviewTool == "crop" { finishCrop(false) }
 			cancelMark()
 			selectedIndex = -1
 			selectedGroup = nil
 			reviewTool = strings.TrimPrefix(a, "rvtool:")
+			if reviewTool == "crop" { enterCrop() }
 		}
 	}
 	redraw()
@@ -932,7 +957,7 @@ func exportReview(copyToClipboard bool) {
 		exportReviewFormat(true, exportPNG)
 		return
 	}
-	if d := doc(); d == nil || len(d.Marks) == 0 || reviewBusy || copyBusy {
+	if currentPixels() == nil || reviewBusy || copyBusy {
 		return
 	}
 	if format, ok := chooseExportFormat(); ok {
@@ -940,12 +965,15 @@ func exportReview(copyToClipboard bool) {
 	}
 }
 func exportReviewFormat(copyToClipboard bool, format reviewExport) {
-	d := doc()
-	if d == nil || len(d.Marks) == 0 || reviewBusy || copyBusy {
+	if currentPixels() == nil || reviewBusy || copyBusy {
 		return
 	}
 	path := current
-	marks := snapshot(d.Marks)
+	crop := appliedCrop()
+	var marks []mark
+	if d := doc(); d != nil && !req(current, false).overscan {
+		marks = snapshot(d.Marks)
+	}
 	dest := ""
 	if !copyToClipboard {
 		dest = exportDialog(path, format)
@@ -974,7 +1002,9 @@ func exportReviewFormat(copyToClipboard bool, format reviewExport) {
 	setCopyStatus("Rendering annotated image…", false)
 	h := hwnd
 	go func() {
-		if format == exportJPEG4K {
+		if !crop.Empty() {
+			if p == nil || p.w != p.origW || p.h != p.origH { p = decode(fullReq, 0) }
+		} else if format == exportJPEG4K {
 			// Decode directly to exact bounded size using WIC Fant resampling.
 			// Only reuse cached images when their dimensions match the requested export.
 			if p == nil || p.w > 3840 || p.h > 2160 {
@@ -983,7 +1013,9 @@ func exportReviewFormat(copyToClipboard bool, format reviewExport) {
 		} else if p == nil {
 			p = decode(fullReq, 0)
 		}
-		out := composite(p, marks)
+		out := p
+		if len(marks) > 0 { out = composite(p, marks) }
+		if !crop.Empty() { out = cropExportPixels(out,crop,format == exportJPEG4K) }
 		r := result{review: true, reviewStatus: "Could not render review"}
 		if out != nil {
 			if copyToClipboard {
