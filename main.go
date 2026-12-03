@@ -245,6 +245,9 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 		l(p(-3, -7), p(-3, 7))
 		l(p(-6, 7), p(0, 7))
 		l(p(1, 7), p(3, 2), p(7, -2), p(10, 1), p(6, 5), p(1, 7))
+	case "rvcrop":
+		l(p(-5,-9), p(-5,5), p(9,5))
+		l(p(-9,-5), p(5,-5), p(5,9))
 	case "rvbox":
 		box(-8, -7, 16, 14)
 	case "rvellipse":
@@ -852,6 +855,7 @@ func showPath(path string) {
 	if pendingDeletes[docKey(path)] {
 		return
 	}
+	if reviewTool == "crop" { finishCrop(false) }
 	finishInline(true)
 	cancelMark()
 	selectedIndex = -1
@@ -1162,7 +1166,7 @@ func renderGPU() bool {
 			}
 		}
 		if drew && q.path == current {
-			if q.overscan { drawEXRFrameGPU(p, d) } else { overlay(p, d) }
+			if q.overscan { drawEXRFrameGPU(p, d) } else { overlay(p, d); drawCropGPU(p,d) }
 		}
 	}
 	hr := com(target, 49, 0, 0)
@@ -1222,6 +1226,7 @@ func renderCPU(dc uintptr) {
 			drawInlineCPU(dc, d, p)
 		}
 	}
+	if q.path == current && !q.overscan { drawCropCPU(dc,p,d) }
 }
 
 func resizeCanvas() {
@@ -1710,6 +1715,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		}
 		finishInline(true)
 		call(user, "SetFocus", h)
+		if m == 0x201 && cropBegin(xy(l)) { return 0 }
 		if m == 0x201 && beginMark(xy(l)) {
 			return 0
 		}
@@ -1725,6 +1731,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		call(user, "SetCapture", h)
 		return 0
 	case 0x202, 0x208:
+		if m == 0x202 && cropDragging { cropEnd(xy(l)); return 0 }
 		if m == 0x202 && inlineSelecting {
 			inlineDrag(xy(l))
 			inlineSelecting = false
@@ -1777,6 +1784,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		toggleFull()
 		return 0
 	case 0x215:
+		if cropDragging { cropDragging = false; cropDraft = cropBefore; redraw() }
 		inlineSelecting = false
 		if marqueeActive || groupMoving {
 			cancelMultiDrag()
@@ -1795,6 +1803,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		dragButton = 0
 		return 0
 	case 0x200:
+		if cropDragging { cropMove(xy(l)); return 0 }
 		if inspectColor && current != "" {
 			trackMouseLeave(h)
 		}
@@ -1834,6 +1843,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		contextMenu(l)
 		return 0
 	case 0x20a:
+		if cropDragging { return 0 }
 		if draft != nil || erasing || marqueeActive || groupMoving {
 			return 0
 		}
