@@ -102,6 +102,14 @@ func vectorIcon(dc uintptr, x, y int, name string, c uintptr) bool {
 	}
 
 	switch name {
+	case "contactsheet":
+		// Four evenly spaced image cells, aligned on the same 18 DIP grid.
+		call(gdip,"GdipSetPenWidth",pen,f32(1.5*d))
+		for _, a := range []float64{-8.5,1.5} {
+			for _, b := range []float64{-8.5,1.5} {
+				box(a,b,7,7)
+			}
+		}
 	case "panorama":
 		// Antialiased globe in the same visual language as the other toolbar
 		// icons. A smooth outline, one meridian and one equator stay legible
