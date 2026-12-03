@@ -27,3 +27,13 @@ func TestPanoramaCamera(t *testing.T) {
 	if math.Abs(float64(p[0]-.5))>1e-5 || math.Abs(float64(p[5]-1))>1e-5 || p[11]!=-1 {t.Fatal(p)}
 	if panoramaTextureWidth(8192,16384)!=4096 || panoramaTextureWidth(3000,4096)!=2048 || panoramaTextureWidth(4096,1024)!=1024 {t.Fatal("texture bounds")}
 }
+
+func TestPanoramaToolbarLayout(t *testing.T) {
+	for w:=690;w<=2560;w+=5 {
+		normal:=makeViewerLayout(w,true,false)
+		pano:=makeViewerLayout(w,true,false,true)
+		if normal.topH!=pano.topH || normal.panorama.w!=0 || pano.panorama.w<=0 {t.Fatalf("unexpected toolbar at %d",w)}
+		if pano.panorama.x+pano.panorama.w>pano.display.x {t.Fatalf("panorama overlaps display at %d",w)}
+		if pano.topH==44 && pano.panorama.x+pano.panorama.w>pano.sliders[0].x {t.Fatalf("panorama overlaps sliders at %d",w)}
+	}
+}
