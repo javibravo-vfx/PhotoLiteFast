@@ -63,6 +63,12 @@ func exrCornerLabels(p *pixels, d, frame rectF) []exrCornerLabel {
 
 // Prefer labels outside their right corner, moving inside only when necessary.
 // They stay in screen pixels and don't drift when toggling or changing zoom.
+func clampEXRLabel(v, lo, hi float32) float32 {
+	if v > hi { v = hi }
+	if v < lo { v = lo }
+	return v
+}
+
 func exrCornerPosition(label exrCornerLabel, w, h float32) (float32, float32, bool) {
 	gap := float32(S(5))
 	f := label.frame
@@ -74,8 +80,8 @@ func exrCornerPosition(label exrCornerLabel, w, h float32) (float32, float32, bo
 	x := f.R+gap
 	if x+w+gap > float32(cw) { x = f.R-w-gap }
 	if label.top && y < gap { y = f.T+gap }
-	x = max(gap,min(float32(cw)-w-gap,x))
-	y = max(gap,min(float32(ch)-h-gap,y))
+	x = clampEXRLabel(x, gap, float32(cw)-w-gap)
+	y = clampEXRLabel(y, gap, float32(ch)-h-gap)
 	return x,y,true
 }
 
