@@ -476,6 +476,7 @@ func hdrAction(a string) bool {
 		case "hdrchannel":
 			k.Channel = v
 		case "hdrlayer":
+			if contactActive() {closeContact();defer func(){schedule();redraw()}()}
 			k.Layer = v
 		case "hdrev":
 			fmt.Sscan(values[n], &k.EV)
