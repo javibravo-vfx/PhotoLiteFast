@@ -36,6 +36,9 @@ var (
 	panX, panY                      float64
 	dragging                        bool
 	dragButton                      uintptr
+	freePan                         = true
+	rightPanMoved                   bool
+	rightPanStart                   point
 	fitEnabled, hdrFillEnabled      bool
 	actualEnabled                   bool
 	savedZoom, savedPanX, savedPanY float64
@@ -1283,6 +1286,9 @@ func zoomAt(v float64, pt point) {
 	redraw()
 }
 func clampPan() {
+	// VFX navigation: the canvas is a free workspace, even below fit size.
+	// Double middle click always provides a way back to the image center.
+	if freePan { return }
 	p := currentPixels()
 	if p == nil {
 		return
@@ -1294,6 +1300,18 @@ func clampPan() {
 	panX = clamp(panX, -mx, mx)
 	panY = clamp(panY, -my, my)
 }
+func centerImage() {
+	panX, panY = 0, 0
+	// Keep zoom, Fit/Fill and 1:1 exactly as they were.
+	if canvas != 0 { call(user, "InvalidateRect", canvas, 0, 0) }
+}
+
+func rightPanPassedThreshold(start, at point, threshold int) bool {
+	dx, dy := int64(at.X)-int64(start.X), int64(at.Y)-int64(start.Y)
+	t := int64(max(1, threshold))
+	return dx*dx+dy*dy >= t*t
+}
+
 func center() point { return point{int32(cw / 2), int32(ch / 2)} }
 func relativeZoom(p *pixels) float64 {
 	if p == nil {
@@ -1489,6 +1507,9 @@ func contextMenu(l uintptr) {
 		flags |= 1
 	}
 	call(user, "AppendMenuW", menu, flags, 3, u("Actual size (1:1)\tCtrl+1"))
+	flags = 0
+	if freePan { flags = 8 }
+	call(user, "AppendMenuW", menu, flags, 16, u("Free pan (middle / right drag)"))
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	call(user, "AppendMenuW", menu, 0, 15, u("About Photo Lite Fast..."))
 	switch call(user, "TrackPopupMenu", menu, 0x100|0x80|2, n(int(p.X)), n(int(p.Y)), 0, hwnd, 0) {
@@ -1522,6 +1543,10 @@ func contextMenu(l uintptr) {
 		colorMenu()
 	case 15:
 		showAbout()
+	case 16:
+		freePan = !freePan
+		clampPan()
+		redraw()
 	}
 }
 func openDialog() {
@@ -1690,6 +1715,10 @@ func drop(w uintptr) {
 func canvasProc(h, m, w, l uintptr) uintptr {
 	switch m {
 	case 0x20:
+		if dragging && l&0xffff == 1 && (dragButton == 0x207 || dragButton == 0x204 && rightPanMoved) {
+			call(user,"SetCursor",call(user,"LoadCursorW",0,32646))
+			return 1
+		}
 		if reviewMode && l&0xffff == 1 {
 			if reviewTool == "eraser" {
 				call(user, "SetCursor", reviewEraserCursor())
@@ -1722,6 +1751,44 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 	case 0x100:
 		key(w, l)
 		return 0
+	case 0x204, 0x206: // Right down / double down; distinguish a click from a drag.
+		if !freePan || currentPixels() == nil { break }
+		if dragging || cropDragging || draft != nil || erasing || marqueeActive || groupMoving || inlineSelecting { return 0 }
+		finishInline(true)
+		call(user,"SetFocus",h)
+		dragButton, dragging, rightPanMoved = 0x204, true, false
+		rightPanStart = xy(l)
+		last = rightPanStart
+		call(user,"SetCapture",h)
+		return 0
+	case 0x205: // Right up: a normal click opens the existing context menu.
+		if dragging && dragButton == 0x204 {
+			at := xy(l)
+			if !rightPanMoved && rightPanPassedThreshold(rightPanStart,at,S(4)) {
+				rightPanMoved = true
+				panX += float64(at.X-last.X)
+				panY += float64(at.Y-last.Y)
+				call(user,"InvalidateRect",h,0,0)
+			}
+			moved := rightPanMoved
+			dragging, dragButton, rightPanMoved = false, 0, false
+			call(user,"ReleaseCapture")
+			if !moved {
+				// Let Windows synthesize WM_CONTEXTMENU for an ordinary click.
+				return call(user,"DefWindowProcW",h,m,w,l)
+			}
+			return 0
+		}
+		if dragging || cropDragging || draft != nil || erasing || marqueeActive || groupMoving || inlineSelecting { return 0 }
+		break
+	case 0x209: // Middle double click: re-center, never reset zoom.
+		if cropDragging || draft != nil || erasing || marqueeActive || groupMoving || inlineSelecting || (dragging && dragButton != 0x207) { return 0 }
+		if dragging {
+			dragging, dragButton = false, 0
+			call(user,"ReleaseCapture")
+		}
+		centerImage()
+		return 0
 	case 0x201, 0x207:
 		if m == 0x201 && inlineClick(xy(l)) {
 			return 0
@@ -1732,7 +1799,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		if m == 0x201 && beginMark(xy(l)) {
 			return 0
 		}
-		if draft != nil || erasing || marqueeActive || groupMoving {
+		if draft != nil || erasing || marqueeActive || groupMoving || cropDragging {
 			return 0
 		}
 		if dragging {
@@ -1814,7 +1881,15 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		}
 		dragging = false
 		dragButton = 0
+		rightPanMoved = false
 		return 0
+	case 0x1f: // WM_CANCELMODE
+		if dragging {
+			dragging, dragButton, rightPanMoved = false,0,false
+			call(user,"ReleaseCapture")
+			return 0
+		}
+		break
 	case 0x200:
 		if cropDragging { cropMove(xy(l)); return 0 }
 		if inspectColor && current != "" {
@@ -1841,6 +1916,11 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		}
 		if dragging {
 			p := xy(l)
+			if dragButton == 0x204 && !rightPanMoved {
+				if !rightPanPassedThreshold(rightPanStart,p,S(4)) { return 0 }
+				rightPanMoved = true
+				call(user,"SetCursor",call(user,"LoadCursorW",0,32646))
+			}
 			panX += float64(p.X - last.X)
 			panY += float64(p.Y - last.Y)
 			last = p
