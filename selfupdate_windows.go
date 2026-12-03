@@ -214,7 +214,8 @@ func restartUpdatedViewer(dest,imagePath,cleanupStage string) error {
 	if imagePath!=""{args=append(args,imagePath)}
 	cmd:=exec.Command(exe,args...);cmd.Dir=dest
 	if e:=cmd.Start();e!=nil{return e}
-	return cmd.Process.Release()
+	_ = cmd.Process.Release()
+	return nil
 }
 func cleanupUpdateHelper(stageName string) {
 	if filepath.Base(stageName)!=stageName || !strings.HasPrefix(stageName,".PhotoLiteFast-update-"){return}
