@@ -102,6 +102,15 @@ func vectorIcon(dc uintptr, x, y int, name string, c uintptr) bool {
 	}
 
 	switch name {
+	case "panorama":
+		// Antialiased globe in the same visual language as the other toolbar
+		// icons. A smooth outline, one meridian and one equator stay legible
+		// at 100% Windows scaling as well as on high-DPI displays.
+		call(gdip, "GdipSetPenWidth", pen, f32(1.55*d))
+		ellipse(-9, -9, 18, 18)
+		call(gdip, "GdipSetPenWidth", pen, f32(1.25*d))
+		ellipse(-4.1, -9, 8.2, 18)
+		line(-8.8, 0, 8.8, 0)
 	case "rvhand":
 		// Rounded finger and palm contours, in the same 24-unit design grid.
 		bez := func(x0, y0, x1, y1, x2, y2, x3, y3 float64) {
