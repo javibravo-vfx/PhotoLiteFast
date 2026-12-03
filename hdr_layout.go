@@ -9,7 +9,7 @@ type hdrLayout struct {
 	open, channel, layer, inspect, reset, review, full, display hdrBox
 	sliders                                                     [3]hdrBox
 	zoom                                                        [6]hdrBox
-	meta, previous, count, next, input, source                  hdrBox
+	meta, previous, count, next, input, source, panorama        hdrBox
 }
 
 func makeHDRLayout(w int) hdrLayout {

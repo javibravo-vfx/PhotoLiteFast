@@ -9,7 +9,7 @@ import (
 )
 
 func viewerGeometry() viewerLayout {
-	return makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "")
+	return makeViewerLayout(width*96/max(96, dpi), isHDR(current), inspectColor && current != "", canOpenPanorama())
 }
 func chromeTopHeight() int    { return S(viewerGeometry().topH) }
 func chromeBottomHeight() int { return S(viewerGeometry().bottomH) }
@@ -29,6 +29,10 @@ func hdrImage() *pixels {
 	p := currentPixels()
 	if p == nil {
 		_, p = oldPreview(current)
+	}
+	if p==nil && panoramaActive() {
+		p=pano.uploaded
+		if p==nil {p=pano.preview}
 	}
 	return p
 }
@@ -90,8 +94,8 @@ func drawHDRTop(dc uintptr) {
 		hdrDrop(dc, l.layer, "hdrlayer", "AOV: "+layer, "Select EXR layer", p != nil && p.linear != nil && len(p.linear.Layers) > 1)
 	}
 	hdrButton(dc, l.review, "rvreview", "rvpen", "", "Review (M)", enabled)
-	hdrButton(dc, l.inspect, "hdrinspect", "crosshair", "", "Pixel inspector: source RGBA", enabled)
-	if inspectColor && enabled {
+	hdrButton(dc, l.inspect, "hdrinspect", "crosshair", "", "Pixel inspector: source RGBA", enabled && !panoramaActive())
+	if inspectColor && enabled && !panoramaActive() {
 		stroke(dc, hdrRect(l.inspect), accent)
 	}
 	hdrButton(dc, l.full, "full", "full", "", "Fullscreen (F11)", enabled)
@@ -100,6 +104,11 @@ func drawHDRTop(dc uintptr) {
 		return
 	}
 	hdrButton(dc, l.reset, "hdrreset", "rvundo", "", "Reset color settings", enabled)
+	if canOpenPanorama() {
+		tip:="View HDRI 360°"
+		if panoramaActive() {tip="Return to 2D view (Esc)"}
+		hdrButton(dc,l.panorama,"hdrpanorama","panorama","",tip,true)
+	}
 	hdrDrop(dc, l.display, "hdrview", "Display: "+displayViewForPath(current, look.View), "Display / Viewer Process (Auto: format default)", enabled)
 	k := look
 	if hdrDrag >= 0 && hdrPendingDirty {
@@ -255,14 +264,17 @@ func drawHDRBottom(dc uintptr) {
 			}
 		}
 	}
-	if p != nil && wantFull(p) && cache[req(current, true)] == nil && copyStatus == "" {
+	if !panoramaActive() && p != nil && wantFull(p) && cache[req(current, true)] == nil && copyStatus == "" {
 		if bad[req(current, true)] {
 			meta += " | Preview only"
 		} else {
 			meta += " | Loading 1:1…"
 		}
 	}
-	if isEXR(current) {
+	if panoramaActive() {
+		meta += " | 360°"
+	}
+	if isEXR(current) && !panoramaActive() {
 		bw := 88
 		b := hdrBox{l.meta.x+l.meta.w-bw, l.previous.y, bw, l.previous.h}
 		l.meta.w -= bw+4
@@ -372,6 +384,9 @@ func hdrAction(a string) bool {
 		k.EV = min(100, k.EV+5)
 	case "hdrreset":
 		k = autoViewerLook()
+	case "hdrpanorama":
+		openPanorama()
+		return true
 	case "hdroverscan":
 		toggleEXROverscan()
 		return true
@@ -380,7 +395,7 @@ func hdrAction(a string) bool {
 		call(user, "MessageBoxW", hwnd, u(detail), u("Input color space"), 0)
 		return true
 	case "hdrinspect":
-		toggleInspector()
+		if !panoramaActive() {toggleInspector()}
 		return true
 	default:
 		var labels []string

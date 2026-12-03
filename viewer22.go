@@ -8,7 +8,7 @@ type viewerLayout struct {
 	pixelX, pixelW int
 }
 
-func makeViewerLayout(w int, hdr, inspector bool) viewerLayout {
+func makeViewerLayout(w int, hdr, inspector bool, panorama ...bool) viewerLayout {
 	w = max(690, w)
 	v := viewerLayout{topH: 44, bottomH: 34}
 	l := &v.hdrLayout
@@ -26,13 +26,19 @@ func makeViewerLayout(w int, hdr, inspector bool) viewerLayout {
 	if hdr {
 		l.reset = hdrBox{x, 8, 29, 28}
 		x += 37
+		if len(panorama)>0 && panorama[0] {
+			l.panorama = hdrBox{x,8,29,28}
+			x += 35
+		}
 	}
 	l.full = hdrBox{w - 37, 8, 29, 28}
 	if hdr {
 		l.display = hdrBox{w - 237, 8, 192, 28}
 		left, right := x+10, l.display.x-16
 		y := 2
-		if right-left < 420 {
+		minSliderSpace:=420
+		if l.panorama.w>0 {minSliderSpace-=35}
+		if right-left < minSliderSpace {
 			v.topH = 76
 			left = 12
 			right = w - 12

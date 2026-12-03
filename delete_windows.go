@@ -34,6 +34,7 @@ type deleteResult struct {
 }
 
 func deleteImage() {
+	if panoramaActive() {setCopyStatus("Return to 2D view before deleting the file",true);return}
 	if current == "" || reviewMode || pendingDeletes[docKey(current)] || closeAfterDelete {
 		return
 	}
