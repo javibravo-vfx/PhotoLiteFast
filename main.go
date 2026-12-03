@@ -445,6 +445,7 @@ type request struct {
 	path string
 	full bool
 	look colorLook
+	overscan bool
 }
 type result struct {
 	req          request
@@ -605,7 +606,7 @@ func launch(q request) {
 	}
 	if isHDR(q.path) && linear == nil {
 		for k := range jobs {
-			if k.path == q.path && k.full == q.full && k.look.Layer == q.look.Layer {
+			if k.path == q.path && k.full == q.full && k.look.Layer == q.look.Layer && k.overscan == q.overscan {
 				return
 			}
 		}
@@ -1161,7 +1162,7 @@ func renderGPU() bool {
 			}
 		}
 		if drew && q.path == current {
-			overlay(p, d)
+			if q.overscan { drawEXRFrameGPU(p, d) } else { overlay(p, d) }
 		}
 	}
 	hr := com(target, 49, 0, 0)
@@ -1213,7 +1214,8 @@ func renderCPU(dc uintptr) {
 	call(gdi, "SetStretchBltMode", dc, 4)
 	call(gdi, "StretchDIBits", dc, n(int(d.L)), n(int(d.T)), n(int(d.R-d.L)), n(int(d.B-d.T)), 0, 0, n(p.w), n(p.h), uintptr(unsafe.Pointer(&p.data[0])), ptr(&bi), 0, 0x00cc0020)
 	runtime.KeepAlive(p)
-	if q.path == current && annotationsVisible() {
+	if q.path == current && q.overscan { drawEXRFrameCPU(dc, p, d) }
+	if q.path == current && !q.overscan && annotationsVisible() {
 		overlayCPU(dc, p, d)
 		if reviewMode {
 			drawMultiCPU(dc, d, p)
@@ -1597,6 +1599,10 @@ func key(v, l uintptr) {
 		if _, ok := channelShortcut(look, v); ok {
 			return
 		}
+	}
+	if v == 0x4f && !reviewMode && isEXR(current) && call(user, "GetKeyState", 0x11)&0x8000 == 0 && call(user, "GetKeyState", 0x12)&0x8000 == 0 && call(user, "GetKeyState", 0x10)&0x8000 == 0 {
+		if l&(1<<30) == 0 { toggleEXROverscan() }
+		return
 	}
 	if colorKey(v) {
 		return
