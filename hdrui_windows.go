@@ -175,6 +175,36 @@ func hdrSource(p *pixels) (label, source, detail string) {
 	}
 	return
 }
+// Measure actual GDI glyph widths so metadata fields can use independent
+// subdued separators without changing the rest of the chrome typography.
+func measureChromeText(dc uintptr, value string, ft uintptr) int {
+	call(gdi,"SelectObject",dc,ft)
+	r := R(0,0,0,0)
+	call(user,"DrawTextW",dc,u(value),n(-1),ptr(&r),0x400|0x20|0x800)
+	return r.w()
+}
+
+func drawBottomMetadata(dc uintptr,r rect,value string) {
+	parts := strings.Split(value," | ")
+	x,end := int(r.L),int(r.R)
+	gap := S(8)
+	for i,s := range parts {
+		if x>=end { break }
+		w := measureChromeText(dc,s,smallFont)
+		if w>end-x {
+			text(dc,R(x,int(r.T),end-x,r.h()),s,rgb(188,188,192),smallFont,0)
+			break
+		}
+		text(dc,R(x,int(r.T),min(end-x,w+S(2)),r.h()),s,rgb(188,188,192),smallFont,0)
+		x += w
+		if i+1<len(parts) && x+2*gap+1<end {
+			x+=gap
+			fill(dc,R(x,int(r.T)+(r.h()-S(13))/2,1,S(13)),rgb(75,75,80))
+			x+=gap+1
+		}
+	}
+}
+
 func drawHDRBottom(dc uintptr) {
 	v := viewerGeometry()
 	l := v.hdrLayout
@@ -243,7 +273,7 @@ func drawHDRBottom(dc uintptr) {
 		hdrButton(dc, b, "hdroverscan", "", label, tip, !reviewMode && p != nil)
 		if showEXROverscan && !reviewMode { stroke(dc, hdrRect(b), accent) }
 	}
-	text(dc, hdrRect(l.meta), meta, fg, smallFont, 0)
+	drawBottomMetadata(dc,hdrRect(l.meta),meta)
 	hdrButton(dc, l.previous, "prev", "prev", "", "Previous (Left)", index > 0)
 	text(dc, hdrRect(l.count), count, muted, smallFont, 1)
 	hdrButton(dc, l.next, "next", "next", "", "Next (Right)", index >= 0 && index < len(files)-1)
@@ -335,7 +365,7 @@ func hdrAction(a string) bool {
 	}
 	switch a {
 	case "hdrlabel0", "hdrlabel1", "hdrlabel2":
-		return true // keep label available for double-click; presets remain in Color context menu
+		return true // keep label available for double-click to reset
 	case "hdrevminus":
 		k.EV = max(-100, k.EV-5)
 	case "hdrevplus":
