@@ -226,6 +226,17 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 	l := func(v ...point) { penLine(dc, c, 1, v...) }
 	box := func(a, b, w, h int) { stroke(dc, R(x+S(a), y+S(b), S(w), S(h)), c) }
 	switch name {
+	case "panorama":
+		// Fine globe outline with a meridian and equator.
+		for _, rx := range []float64{9,4} {
+			var pts []point
+			for i:=0;i<=32;i++ {
+				a:=float64(i)*2*math.Pi/32
+				pts=append(pts,point{int32(x+int(math.Round(rx*float64(S(1))*math.Cos(a)))),int32(y+int(math.Round(float64(S(9))*math.Sin(a))))})
+			}
+			penLine(dc,c,1,pts...)
+		}
+		l(p(-9,0),p(9,0))
 	case "rvpen":
 		l(p(-8, 8), p(-6, 2), p(5, -9), p(9, -5), p(-2, 6), p(-8, 8))
 		l(p(2, -6), p(6, -2))
@@ -353,7 +364,7 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 }
 func button(dc uintptr, r rect, act, ico, label, tip string, en bool) {
 	buttons = append(buttons, hit{r, act, tip, en})
-	active := en && (reviewActive(act) || (act == "fit" && fitEnabled && !actualEnabled && !hdrFillEnabled) || (act == "fill" && hdrFillEnabled && !actualEnabled) || (act == "actual" && actualEnabled))
+	active := en && ((act == "hdrpanorama" && panoramaActive()) || reviewActive(act) || (act == "fit" && fitEnabled && !actualEnabled && !hdrFillEnabled) || (act == "fill" && hdrFillEnabled && !actualEnabled) || (act == "actual" && actualEnabled))
 	if active {
 		roundFill(dc, r, rgb(31, 57, 65), 5)
 		stroke(dc, r, accent)
@@ -452,6 +463,7 @@ type request struct {
 	full bool
 	look colorLook
 	overscan bool
+	panorama bool
 }
 type result struct {
 	req          request
@@ -612,7 +624,7 @@ func launch(q request) {
 	}
 	if isHDR(q.path) && linear == nil {
 		for k := range jobs {
-			if k.path == q.path && k.full == q.full && k.look.Layer == q.look.Layer && k.overscan == q.overscan {
+			if k.path == q.path && k.full == q.full && k.look.Layer == q.look.Layer && k.overscan == q.overscan && k.panorama == q.panorama {
 				return
 			}
 		}
@@ -623,6 +635,7 @@ func launch(q request) {
 	if isHDR(q.path) {
 		lim = min(lim, max(1920, min(2560, max(cw, ch))))
 	}
+	if q.panorama { lim = 4096 }
 	go func() {
 		var p *pixels
 		if linear != nil {
@@ -700,6 +713,7 @@ func schedule() {
 	}
 	q := req(current, false)
 	launch(q)
+	if panoramaActive() { return }
 	p := currentPixels()
 	if p != nil && wantFull(p) {
 		launch(req(current, true))
@@ -789,7 +803,7 @@ func handleResults() {
 				displayed = current
 				if isHDR(current) {
 					for k := range cache {
-						if k.path == current && k.full == r.req.full && k != r.req && k.look.Layer == r.req.look.Layer && k.overscan == r.req.overscan {
+						if k.path == current && k.full == r.req.full && k != r.req && k.look.Layer == r.req.look.Layer && k.overscan == r.req.overscan && k.panorama == r.req.panorama {
 							remove(k)
 						}
 					}
@@ -859,6 +873,7 @@ func showPath(path string) {
 	if pendingDeletes[docKey(path)] {
 		return
 	}
+	if panoramaActive() {closePanorama()}
 	if reviewTool == "crop" { finishCrop(false) }
 	finishInline(true)
 	cancelMark()
@@ -920,6 +935,7 @@ func redraw() {
 	layoutReviewPanels()
 	invalidateReviewPanels()
 	invalidateChrome()
+	if panoramaActive() {pano.invalidate();return}
 	if canvas != 0 {
 		call(user, "InvalidateRect", canvas, 0, 0)
 	}
@@ -1262,7 +1278,8 @@ func resizeCanvas() {
 	}
 	ch = max(1, height-top-bottom)
 	call(user, "MoveWindow", canvas, n(S(vp.x)), n(top), n(cw), n(ch), 1)
-	clampPan()
+	resizePanorama()
+	if !panoramaActive() {clampPan()}
 	schedule()
 	redraw()
 }
@@ -1492,7 +1509,12 @@ func contextMenu(l uintptr) {
 	}
 	if isHDR(current) {
 		call(user, "AppendMenuW", menu, 0, 14, u("Color / image info..."))
-		if canOpenPanorama() { call(user,"AppendMenuW",menu,0,17,u("View HDRI 360°...")) }
+		if canOpenPanorama() {
+			label:="View HDRI 360°"
+			fl:=uintptr(0)
+			if panoramaActive() {label="Return to 2D view (Esc)";fl=8}
+			call(user,"AppendMenuW",menu,fl,17,u(label))
+		}
 	}
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	flags = 0
@@ -1635,6 +1657,7 @@ func action(a string) {
 	}
 }
 func key(v, l uintptr) {
+	if panoramaKey(v,l) {return}
 	if v == 0x2e && !reviewMode {
 		if l&(1<<30) == 0 && call(user, "GetKeyState", 0x11)&0x8000 == 0 && call(user, "GetKeyState", 0x10)&0x8000 == 0 {
 			deleteImage()
@@ -1740,14 +1763,14 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 			return 1
 		}
 	case 0x14:
-		paintStartupBackground(h, w, startupCanvasBrush)
+		if !panoramaActive() {paintStartupBackground(h, w, startupCanvasBrush)}
 		return 1
 	case 0x0f:
 		var ps paintStruct
 		dc := call(user, "BeginPaint", h, ptr(&ps))
-		paintStartupBackground(h, dc, startupCanvasBrush)
-		if !renderGPU() {
-			renderCPU(dc)
+		if !panoramaActive() {
+			paintStartupBackground(h, dc, startupCanvasBrush)
+			if !renderGPU() {renderCPU(dc)}
 		}
 		call(user, "EndPaint", h, ptr(&ps))
 		return 0
@@ -2088,6 +2111,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		contextMenu(l)
 		return 0
 	case 0x20a:
+		if panoramaActive() {pano.zoom(float64(int16(w>>16))/120);return 0}
 		p := xy(l)
 		call(user, "ScreenToClient", canvas, ptr(&p))
 		zoomAt(relativeZoom(currentPixels())*math.Pow(1.18, float64(int16(w>>16))/120), p)
@@ -2115,6 +2139,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		return 0
 	case 2:
 		shutting = true
+		closePanorama()
 		destroyTitleLabel()
 		if uiWrite != 0 {
 			com(uiWrite, 2)
@@ -2134,11 +2159,6 @@ func wndProc(h, m, w, l uintptr) uintptr {
 }
 func main() {
 	runtime.LockOSThread()
-	// The child never initializes the ordinary viewer or its review/cache UI.
-	if len(os.Args)==4 && os.Args[1]=="--hdri360" {
-		runPanorama(os.Args[2],os.Args[3])
-		return
-	}
 	startIcons()
 	defer stopIcons()
 	if !failed(call(ole, "CoInitializeEx", 0, 2)) {
