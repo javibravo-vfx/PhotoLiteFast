@@ -19,7 +19,7 @@ func lookForPath(path string) colorLook {
 }
 var showEXROverscan bool
 func toggleEXROverscan() {
-	if !isEXR(current) || reviewMode { return }
+	if !isEXR(current) || reviewMode || panoramaActive() { return }
 	showEXROverscan = !showEXROverscan
 	inspectSample = pixelReadout{}
 	// Fit and pan are anchored to the Display Window, independent of overscan.
@@ -176,7 +176,8 @@ func req(path string, full bool) request {
 	r := request{path: path, full: full}
 	if isHDR(path) {
 		r.look = resolvedLookForPath(path, lookForPath(path))
-		r.overscan = isEXR(path) && showEXROverscan && !reviewMode
+		r.panorama = path == current && panoramaActive()
+		r.overscan = isEXR(path) && showEXROverscan && !reviewMode && !r.panorama
 	} else if sdrChannel != "RGB" {
 		r.look.Channel = sdrChannel
 	}
@@ -404,7 +405,7 @@ func pBytes(p *pixels) int64 {
 }
 func cachedLinear(q request) *linearImage {
 	for k, p := range cache {
-		if k.path == q.path && k.full == q.full && p.linear != nil && k.look.Layer == q.look.Layer && k.overscan == q.overscan {
+		if k.path == q.path && k.full == q.full && p.linear != nil && k.look.Layer == q.look.Layer && k.overscan == q.overscan && k.panorama == q.panorama {
 			return p.linear
 		}
 	}
@@ -414,7 +415,7 @@ func oldPreview(path string) (request, *pixels) {
 	var q request
 	var best uint64
 	for k, p := range cache {
-		if k.path == path && !k.full && p != nil && touched[k] >= best {
+		if k.path == path && !k.full && k.panorama == req(path,false).panorama && p != nil && touched[k] >= best {
 			q = k
 			best = touched[k]
 		}
