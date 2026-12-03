@@ -3,25 +3,24 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
-	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sync/atomic"
 	"syscall"
 	"unsafe"
 )
 
-// No graphics context, panorama buffers, timer or worker is created in the
-// normal viewer. This process is started only from an explicit menu command.
-var panoramaChild atomic.Bool
+// The OpenGL child canvas is created only when requested. The ordinary
+// Direct2D canvas never receives an OpenGL pixel format.
+var panoramaRegistered bool
+
+func panoramaActive() bool { return pano.h != 0 && pano.rc != 0 }
 
 func canOpenPanorama() bool {
-	if !isHDR(current) || reviewMode { return false }
-	p := currentPixels()
+	if panoramaActive() { return true }
+	if !isHDR(current) || reviewMode || pendingDeletes[docKey(current)] { return false }
+	p := hdrImage()
 	if p == nil || p.linear == nil { return false }
 	w,h:=p.origW,p.origH
 	if f:=p.linear.DisplayWindow; f.valid() {w,h=f.W,f.H}
@@ -29,25 +28,77 @@ func canOpenPanorama() bool {
 }
 
 func openPanorama() {
+	if panoramaActive() { closePanorama(); schedule(); redraw(); return }
 	if !canOpenPanorama() { return }
-	if !panoramaChild.CompareAndSwap(false,true) {
-		setCopyStatus("A 360° viewer is already open",true)
+	if !panoramaRegistered {
+		wc:=wndClass{Style:0x28,Proc:syscall.NewCallback(panoramaProc),Instance:instance,Cursor:call(user,"LoadCursorW",0,32512),ClassName:u("PhotoLiteFastPanorama")}
+		wc.Size=uint32(unsafe.Sizeof(wc))
+		if call(user,"RegisterClassExW",ptr(&wc))==0 {
+			setCopyStatus("Could not create 360° canvas",true)
+			return
+		}
+		panoramaRegistered=true
+	}
+	// The cached planar preview is available immediately, unless it contains
+	// overscan. Higher-resolution color pixels arrive through the normal worker.
+	var preview *pixels
+	if p:=currentPixels(); p!=nil && p.linear!=nil && p.linear.ViewWindow==p.linear.DisplayWindow { preview=p }
+	pano=panoramaWindow{fov:75,preview:preview}
+	pano.h=call(user,"CreateWindowExW",0,u("PhotoLiteFastPanorama"),u(""),0x46000000,0,0,uintptr(cw),uintptr(ch),canvas,0,instance,0)
+	if pano.h==0 {setCopyStatus("Could not create 360° canvas",true);pano=panoramaWindow{};return}
+	if err:=pano.initGL();err!=nil {
+		pano.closeGL()
+		call(user,"DestroyWindow",pano.h)
+		pano=panoramaWindow{}
+		setCopyStatus(err.Error(),true)
 		return
 	}
-	exe,err:=os.Executable()
-	if err!=nil {panoramaChild.Store(false);setCopyStatus("Could not locate the portable executable",true);return}
-	k:=req(current,false).look
-	k.Channel="RGB"
-	b,err:=json.Marshal(k)
-	if err!=nil {panoramaChild.Store(false);return}
-	cmd:=exec.Command(exe,"--hdri360",current,string(b))
-	cmd.SysProcAttr=&syscall.SysProcAttr{CreationFlags:0x4000} // BELOW_NORMAL_PRIORITY_CLASS
-	if err=cmd.Start();err!=nil {
-		panoramaChild.Store(false)
-		setCopyStatus("Could not launch 360° viewer: "+err.Error(),true)
-		return
+	pano.w,pano.height=cw,ch
+	inspectSample=pixelReadout{}
+	call(shell,"DragAcceptFiles",pano.h,1)
+	call(user,"ShowWindow",pano.h,5)
+	call(user,"SetFocus",pano.h)
+	schedule()
+	redraw()
+}
+
+func closePanorama() {
+	if pano.h==0 {return}
+	h:=pano.h
+	pano.closeGL()
+	call(user,"DestroyWindow",h)
+	pano=panoramaWindow{}
+	for q:=range cache { if q.panorama {remove(q)} }
+	for q:=range jobs { if q.panorama {discardedJobs[q]=true} }
+	for q:=range bad { if q.panorama {delete(bad,q)} }
+	if !shutting {
+		call(user,"SetFocus",canvas)
+		call(user,"InvalidateRect",canvas,0,0)
 	}
-	go func(){ _=cmd.Wait(); panoramaChild.Store(false) }()
+}
+
+func resizePanorama() {
+	if panoramaActive() {call(user,"MoveWindow",pano.h,0,0,uintptr(cw),uintptr(ch),1)}
+}
+
+func panoramaKey(v,l uintptr) bool {
+	if !panoramaActive() {return false}
+	if call(user,"GetKeyState",0x11)&0x8000!=0 {return false}
+	switch v {
+	case 0x1b:
+		closePanorama();schedule();redraw()
+	case 0x24,0x46,0x48,0x30,0x60:
+		pano.reset()
+	case 0x25:pano.yaw=math.Remainder(pano.yaw-5,360);pano.invalidate()
+	case 0x27:pano.yaw=math.Remainder(pano.yaw+5,360);pano.invalidate()
+	case 0x26:pano.pitch=clamp(pano.pitch+5,-89.9,89.9);pano.invalidate()
+	case 0x28:pano.pitch=clamp(pano.pitch-5,-89.9,89.9);pano.invalidate()
+	case 0x6b,0xbb:pano.zoom(1)
+	case 0x6d,0xbd:pano.zoom(-1)
+	case 0x4f,0x31,0x61: // planar overscan and 1:1 are not meaningful here
+	default:return false
+	}
+	return true
 }
 
 type panoramaPFD struct {
@@ -57,8 +108,6 @@ type panoramaPFD struct {
 	AccumBits, AccumRedBits, AccumGreenBits, AccumBlueBits, AccumAlphaBits, DepthBits, StencilBits, AuxBuffers, LayerType, Reserved uint8
 	LayerMask, VisibleMask, DamageMask uint32
 }
-
-const panoramaReadyMsg=0x8000+137
 
 type panoramaWindow struct {
 	gl *syscall.LazyDLL
@@ -70,8 +119,12 @@ type panoramaWindow struct {
 	yaw,pitch,fov float64
 	drag uintptr
 	last point
-	path string
-	loaded chan *pixels
+	preview,uploaded *pixels
+	failed *pixels
+	texW,texH int
+	textureLimit int
+	rightStart point
+	rightMoved bool
 }
 
 var pano panoramaWindow
@@ -99,12 +152,15 @@ func (p *panoramaWindow) initGL() error {
 	call(p.gl,"glEnable",0x0de1) // GL_TEXTURE_2D
 	call(p.gl,"glEnableClientState",0x8074) // vertex array
 	call(p.gl,"glEnableClientState",0x8078) // texture coordinate array
+	var limit int32
+	call(p.gl,"glGetIntegerv",0x0d33,ptr(&limit))
+	p.textureLimit=int(limit)
 	return nil
 }
 
 func (p *panoramaWindow) closeGL() {
 	if p.rc!=0 {
-		if p.texture!=0 {call(p.gl,"glDeleteTextures",1,ptr(&p.texture))}
+		if p.texture!=0 && call(p.gl,"wglMakeCurrent",p.dc,p.rc)!=0 {call(p.gl,"glDeleteTextures",1,ptr(&p.texture))}
 		call(p.gl,"wglMakeCurrent",0,0)
 		call(p.gl,"wglDeleteContext",p.rc)
 		p.rc=0
@@ -114,9 +170,7 @@ func (p *panoramaWindow) closeGL() {
 
 func (p *panoramaWindow) install(im *pixels) error {
 	if im==nil || !panoramaAspect(im.origW,im.origH) {return fmt.Errorf("could not decode a 2:1 HDRI")}
-	var limit int32
-	call(p.gl,"glGetIntegerv",0x0d33,ptr(&limit)) // GL_MAX_TEXTURE_SIZE
-	w:=panoramaTextureWidth(im.w,int(limit))
+	w:=panoramaTextureWidth(im.w,p.textureLimit)
 	if w<2 {return fmt.Errorf("OpenGL texture size unavailable")}
 	h:=w/2
 	// OpenGL 1.1 supports RGBA and power-of-two textures even on older drivers.
@@ -129,22 +183,43 @@ func (p *panoramaWindow) install(im *pixels) error {
 			buf[j],buf[j+1],buf[j+2],buf[j+3]=im.data[i+2],im.data[i+1],im.data[i],255
 		}
 	}
-	call(p.gl,"glGenTextures",1,ptr(&p.texture))
-	if p.texture==0 {return fmt.Errorf("OpenGL texture allocation failed")}
+	if p.texture==0 {
+		call(p.gl,"glGenTextures",1,ptr(&p.texture))
+		if p.texture==0 {return fmt.Errorf("OpenGL texture allocation failed")}
+		call(p.gl,"glBindTexture",0x0de1,uintptr(p.texture))
+		call(p.gl,"glTexParameteri",0x0de1,0x2801,0x2601)
+		call(p.gl,"glTexParameteri",0x0de1,0x2800,0x2601)
+		call(p.gl,"glTexParameteri",0x0de1,0x2802,0x2901)
+		call(p.gl,"glTexParameteri",0x0de1,0x2803,0x2900)
+	}
 	call(p.gl,"glBindTexture",0x0de1,uintptr(p.texture))
-	call(p.gl,"glTexParameteri",0x0de1,0x2801,0x2601) // min: linear
-	call(p.gl,"glTexParameteri",0x0de1,0x2800,0x2601) // mag: linear
-	call(p.gl,"glTexParameteri",0x0de1,0x2802,0x2901) // repeat across longitude seam
-	call(p.gl,"glTexParameteri",0x0de1,0x2803,0x2900) // clamp latitude
-	call(p.gl,"glTexImage2D",0x0de1,0,4,uintptr(w),uintptr(h),0,0x1908,0x1401,uintptr(unsafe.Pointer(&buf[0])))
+	if p.texW==w && p.texH==h {
+		call(p.gl,"glTexSubImage2D",0x0de1,0,0,0,uintptr(w),uintptr(h),0x1908,0x1401,uintptr(unsafe.Pointer(&buf[0])))
+	} else {
+		call(p.gl,"glTexImage2D",0x0de1,0,4,uintptr(w),uintptr(h),0,0x1908,0x1401,uintptr(unsafe.Pointer(&buf[0])))
+	}
 	runtime.KeepAlive(buf)
 	if e:=call(p.gl,"glGetError");e!=0 {return fmt.Errorf("OpenGL texture error 0x%x",e)}
-	p.vertices,p.indices=panoramaMesh(128,64,h)
+	if p.texW!=w || p.texH!=h {
+		p.vertices,p.indices=panoramaMesh(128,64,h)
+		p.texW,p.texH=w,h
+	}
 	return nil
 }
 
 func (p *panoramaWindow) paint() {
 	if p.rc==0 || p.w<=0 || p.height<=0 {return}
+	if call(p.gl,"wglMakeCurrent",p.dc,p.rc)==0 {return}
+	im:=cache[req(current,false)]
+	if im==nil && p.uploaded==nil {im=p.preview}
+	if im!=nil && im!=p.uploaded && im!=p.failed {
+		if err:=p.install(im);err==nil {
+			p.uploaded=im;p.preview=nil;p.failed=nil
+		} else {
+			p.failed=im
+			setCopyStatus(err.Error(),true)
+		}
+	}
 	call(p.gl,"glViewport",0,0,uintptr(p.w),uintptr(p.height))
 	call(p.gl,"glClear",0x4000)
 	if p.texture!=0 && len(p.vertices)>0 && len(p.indices)>0 {
@@ -167,6 +242,7 @@ func (p *panoramaWindow) paint() {
 
 func (p *panoramaWindow) invalidate() {if p.h!=0 {call(user,"InvalidateRect",p.h,0,0)}}
 func (p *panoramaWindow) reset() {p.yaw,p.pitch,p.fov=0,0,75;p.invalidate()}
+func (p *panoramaWindow) zoom(delta float64) {p.fov=clamp(p.fov*math.Pow(.85,delta),20,110);p.invalidate()}
 
 func panoramaProc(h,m,w,l uintptr) uintptr {
 	p:=&pano
@@ -181,19 +257,24 @@ func panoramaProc(h,m,w,l uintptr) uintptr {
 		if p.rc!=0 {p.paint()} else {fill(dc,R(0,0,p.w,p.height),rgb(19,19,19))}
 		call(user,"EndPaint",h,ptr(&ps))
 		return 0
-	case panoramaReadyMsg:
-		im:=<-p.loaded
-		if err:=p.install(im);err!=nil {
-			call(user,"MessageBoxW",h,u(err.Error()),u("HDRI 360°"),0x10)
-			call(user,"DestroyWindow",h);return 0
-		}
-		call(user,"SetWindowTextW",h,u("HDRI 360° — "+filepath.Base(p.path)))
-		p.invalidate();return 0
+
 	case 0x201,0x204,0x207:
-		if p.drag==0 {p.drag=m;p.last=xy(l);call(user,"SetCapture",h)}
+		if p.drag==0 {
+			call(user,"SetFocus",h)
+			p.drag=m;p.last=xy(l);p.rightStart=p.last;p.rightMoved=false
+			call(user,"SetCapture",h)
+		}
 		return 0
 	case 0x202,0x205,0x208:
-		if p.drag!=0 && m==p.drag+1 {p.drag=0;call(user,"ReleaseCapture")}
+		if p.drag!=0 && m==p.drag+1 {
+			click:=m==0x205 && !p.rightMoved && !rightPanPassedThreshold(p.rightStart,xy(l),S(4))
+			p.drag=0;call(user,"ReleaseCapture")
+			if click {
+				q:=xy(l)
+				call(user,"ClientToScreen",h,ptr(&q))
+				contextMenu(uintptr(uint16(q.X))|uintptr(uint16(q.Y))<<16)
+			}
+		}
 		return 0
 	case 0x203,0x209:
 		p.drag=0;call(user,"ReleaseCapture");p.reset();return 0
@@ -202,6 +283,10 @@ func panoramaProc(h,m,w,l uintptr) uintptr {
 	case 0x200:
 		if p.drag!=0 {
 			q:=xy(l)
+			if p.drag==0x204 && !p.rightMoved {
+				if !rightPanPassedThreshold(p.rightStart,q,S(4)) {return 0}
+				p.rightMoved=true
+			}
 			s:=p.fov/float64(max(1,p.height))
 			p.yaw=math.Remainder(p.yaw-float64(q.X-p.last.X)*s,360)
 			p.pitch=clamp(p.pitch+float64(q.Y-p.last.Y)*s,-89.9,89.9)
@@ -209,56 +294,13 @@ func panoramaProc(h,m,w,l uintptr) uintptr {
 		}
 		return 0
 	case 0x20a:
-		p.fov=clamp(p.fov*math.Pow(.85,float64(int16(w>>16))/120),20,110)
-		p.invalidate();return 0
+		p.zoom(float64(int16(w>>16))/120);return 0
 	case 0x100:
-		switch w {
-		case 0x1b:call(user,"DestroyWindow",h)
-		case 0x24,0x46:p.reset()
-		case 0x25:p.yaw-=5;p.invalidate()
-		case 0x27:p.yaw+=5;p.invalidate()
-		case 0x26:p.pitch=clamp(p.pitch+5,-89.9,89.9);p.invalidate()
-		case 0x28:p.pitch=clamp(p.pitch-5,-89.9,89.9);p.invalidate()
-		}
-		return 0
-	case 0x10:call(user,"DestroyWindow",h);return 0
-	case 2:p.closeGL();call(user,"PostQuitMessage",0);return 0
+		key(w,l);return 0
+	case 0x233:
+		drop(w);return 0
+	case 2:
+		p.closeGL();return 0 // never quit the main message loop
 	}
 	return call(user,"DefWindowProcW",h,m,w,l)
-}
-
-func runPanorama(path,lookJSON string) {
-	if !isHDR(path) {return}
-	k:=resolvedLookForPath(path,autoViewerLook())
-	_ = json.Unmarshal([]byte(lookJSON),&k)
-	k.Channel="RGB"
-	if proc:=user.NewProc("SetProcessDpiAwarenessContext");proc.Find()==nil {proc.Call(n(-4))}
-	instance=call(kernel,"GetModuleHandleW",0)
-	dpi=max(96,int(call(user,"GetDpiForSystem")))
-	pano=panoramaWindow{path:path,fov:75,loaded:make(chan *pixels,1)}
-	wc:=wndClass{Style:0x28,Proc:syscall.NewCallback(panoramaProc),Instance:instance,Cursor:call(user,"LoadCursorW",0,32512),Icon:call(user,"LoadIconW",instance,1),ClassName:u("PhotoLiteFastPanorama")}
-	wc.Size=uint32(unsafe.Sizeof(wc))
-	if call(user,"RegisterClassExW",ptr(&wc))==0 {return}
-	pano.h=call(user,"CreateWindowExW",0,u("PhotoLiteFastPanorama"),u("HDRI 360° — Loading "+filepath.Base(path)),0x02cf0000,n(-2147483648),n(-2147483648),n(S(1080)),n(S(720)),0,0,instance,0)
-	if pano.h==0 {return}
-	dark:=int32(1)
-	call(syscall.NewLazyDLL("dwmapi.dll"),"DwmSetWindowAttribute",pano.h,20,ptr(&dark),4)
-	if err:=pano.initGL();err!=nil {
-		call(user,"MessageBoxW",pano.h,u(err.Error()),u("HDRI 360°"),0x10)
-		call(user,"DestroyWindow",pano.h);return
-	}
-	var r rect
-	call(user,"GetClientRect",pano.h,ptr(&r))
-	pano.w,pano.height=r.w(),r.h()
-	call(user,"ShowWindow",pano.h,5)
-	h:=pano.h
-	go func(){
-		pano.loaded<-decodeColor(request{path:path,look:k},4096,0,0)
-		call(user,"PostMessageW",h,panoramaReadyMsg,0,0)
-	}()
-	var m msg
-	for int32(call(user,"GetMessageW",ptr(&m),0,0,0))>0 {
-		call(user,"TranslateMessage",ptr(&m))
-		call(user,"DispatchMessageW",ptr(&m))
-	}
 }
