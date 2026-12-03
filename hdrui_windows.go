@@ -195,6 +195,10 @@ func drawHDRBottom(dc uintptr) {
 	if p != nil {
 		meta = fmt.Sprintf("%s | %d × %d", typ, p.origW, p.origH)
 		if p.linear != nil {
+			if p.linear.DataWindow.valid() {
+				f, d := p.linear.DisplayWindow, p.linear.DataWindow
+				meta = fmt.Sprintf("EXR | Display %d × %d | Data %d × %d", f.W, f.H, d.W, d.H)
+			}
 			meta += " | " + p.linear.Codec
 		}
 		if p.fileSize >= 0 {
@@ -227,6 +231,17 @@ func drawHDRBottom(dc uintptr) {
 		} else {
 			meta += " | Loading 1:1…"
 		}
+	}
+	if isEXR(current) {
+		bw := 88
+		b := hdrBox{l.meta.x+l.meta.w-bw, 5, bw, 32}
+		l.meta.w -= bw+4
+		label := "Overscan"
+		if showEXROverscan && !reviewMode { label = "Overscan ON" }
+		tip := "Show pixels outside Display Window (O); disabled in Review"
+		if p != nil && p.linear != nil { tip += " | " + strings.ReplaceAll(exrWindowInfo(p.linear), "\n", " | ") }
+		hdrButton(dc, b, "hdroverscan", "", label, tip, !reviewMode && p != nil)
+		if showEXROverscan && !reviewMode { stroke(dc, hdrRect(b), accent) }
 	}
 	text(dc, hdrRect(l.meta), meta, fg, smallFont, 0)
 	hdrButton(dc, l.previous, "prev", "prev", "", "Previous (Left)", index > 0)
@@ -327,6 +342,9 @@ func hdrAction(a string) bool {
 		k.EV = min(100, k.EV+5)
 	case "hdrreset":
 		k = autoViewerLook()
+	case "hdroverscan":
+		toggleEXROverscan()
+		return true
 	case "hdrsource":
 		_, _, detail := hdrSource(hdrImage())
 		call(user, "MessageBoxW", hwnd, u(detail), u("Input color space"), 0)
