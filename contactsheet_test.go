@@ -21,3 +21,13 @@ func TestContactPages(t *testing.T) {
 	a,b=contactPageBounds(25,99)
 	if a!=24 || b!=25 {t.Fatal(a,b)}
 }
+
+func TestContactToolbar(t *testing.T) {
+	for w:=690;w<=2560;w+=5 {
+		for _,pano:=range []bool{false,true} {
+			base:=makeViewerLayout(w,true,false,pano)
+			v:=makeViewerLayout(w,true,false,pano,true)
+			if v.topH!=base.topH || v.contact.w!=29 || v.layer.x+v.layer.w>v.contact.x || v.contact.x+v.contact.w>v.review.x {t.Fatalf("contact toolbar overlaps at %d",w)}
+		}
+	}
+}
