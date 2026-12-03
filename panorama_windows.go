@@ -165,7 +165,7 @@ func (p *panoramaWindow) paint() {
 	call(gdi,"SwapBuffers",p.dc)
 }
 
-func (p *panoramaWindow) invalidate() {call(user,"InvalidateRect",p.h,0,0)}
+func (p *panoramaWindow) invalidate() {if p.h!=0 {call(user,"InvalidateRect",p.h,0,0)}}
 func (p *panoramaWindow) reset() {p.yaw,p.pitch,p.fov=0,0,75;p.invalidate()}
 
 func panoramaProc(h,m,w,l uintptr) uintptr {
