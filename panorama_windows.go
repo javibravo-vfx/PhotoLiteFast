@@ -123,6 +123,7 @@ type panoramaWindow struct {
 	failed *pixels
 	texW,texH int
 	textureLimit int
+	noBGRA bool
 	rightStart point
 	rightMoved bool
 }
@@ -173,16 +174,6 @@ func (p *panoramaWindow) install(im *pixels) error {
 	w:=panoramaTextureWidth(im.w,p.textureLimit)
 	if w<2 {return fmt.Errorf("OpenGL texture size unavailable")}
 	h:=w/2
-	// OpenGL 1.1 supports RGBA and power-of-two textures even on older drivers.
-	// Reformat once; do not reproject or transform the image during navigation.
-	buf:=make([]byte,w*h*4)
-	for y:=0;y<h;y++ {
-		sy:=y*im.h/h
-		for x:=0;x<w;x++ {
-			i:=(sy*im.w+x*im.w/w)*4;j:=(y*w+x)*4
-			buf[j],buf[j+1],buf[j+2],buf[j+3]=im.data[i+2],im.data[i+1],im.data[i],255
-		}
-	}
 	if p.texture==0 {
 		call(p.gl,"glGenTextures",1,ptr(&p.texture))
 		if p.texture==0 {return fmt.Errorf("OpenGL texture allocation failed")}
@@ -193,13 +184,34 @@ func (p *panoramaWindow) install(im *pixels) error {
 		call(p.gl,"glTexParameteri",0x0de1,0x2803,0x2900)
 	}
 	call(p.gl,"glBindTexture",0x0de1,uintptr(p.texture))
-	if p.texW==w && p.texH==h {
-		call(p.gl,"glTexSubImage2D",0x0de1,0,0,0,uintptr(w),uintptr(h),0x1908,0x1401,uintptr(unsafe.Pointer(&buf[0])))
-	} else {
-		call(p.gl,"glTexImage2D",0x0de1,0,4,uintptr(w),uintptr(h),0,0x1908,0x1401,uintptr(unsafe.Pointer(&buf[0])))
+	// Most GPU drivers accept the viewer's BGRA directly, with no CPU copy.
+	// Fall back to RGBA on the Windows OpenGL 1.1 software implementation.
+	upload:=func(data []byte,format uintptr) uintptr {
+		if p.texW==w && p.texH==h {
+			call(p.gl,"glTexSubImage2D",0x0de1,0,0,0,uintptr(w),uintptr(h),format,0x1401,uintptr(unsafe.Pointer(&data[0])))
+		} else {
+			call(p.gl,"glTexImage2D",0x0de1,0,4,uintptr(w),uintptr(h),0,format,0x1401,uintptr(unsafe.Pointer(&data[0])))
+		}
+		runtime.KeepAlive(data)
+		return call(p.gl,"glGetError")
 	}
-	runtime.KeepAlive(buf)
-	if e:=call(p.gl,"glGetError");e!=0 {return fmt.Errorf("OpenGL texture error 0x%x",e)}
+	ok:=false
+	if im.w==w && im.h==h && !p.noBGRA {
+		if err:=upload(im.data,0x80e1);err==0 {ok=true} else {p.noBGRA=true}
+	}
+	if !ok {
+		// OpenGL 1.1 supports RGBA and power-of-two textures even on older drivers.
+		// Reformat once; do not reproject or transform the image during navigation.
+		buf:=make([]byte,w*h*4)
+		for y:=0;y<h;y++ {
+			sy:=y*im.h/h
+			for x:=0;x<w;x++ {
+				i:=(sy*im.w+x*im.w/w)*4;j:=(y*w+x)*4
+				buf[j],buf[j+1],buf[j+2],buf[j+3]=im.data[i+2],im.data[i+1],im.data[i],255
+			}
+		}
+		if e:=upload(buf,0x1908);e!=0 {return fmt.Errorf("OpenGL texture error 0x%x",e)}
+	}
 	if p.texW!=w || p.texH!=h {
 		p.vertices,p.indices=panoramaMesh(128,64,h)
 		p.texW,p.texH=w,h
