@@ -30,6 +30,7 @@ func canOpenPanorama() bool {
 func openPanorama() {
 	if panoramaActive() { closePanorama(); schedule(); redraw(); return }
 	if !canOpenPanorama() { return }
+	if contactActive() {closeContact()}
 	if !panoramaRegistered {
 		wc:=wndClass{Style:0x28,Proc:syscall.NewCallback(panoramaProc),Instance:instance,Cursor:call(user,"LoadCursorW",0,32512),ClassName:u("PhotoLiteFastPanorama")}
 		wc.Size=uint32(unsafe.Sizeof(wc))
