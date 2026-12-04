@@ -1187,10 +1187,10 @@ func visible() (request, *pixels) {
 	return q, p
 }
 func renderGPU() bool {
-	if !ensureTarget() {
-		return false
-	}
 	q, p := visible()
+	// Empty and loading states have always used the same GDI fallback.
+	// Avoid loading Direct2D and creating a GPU target just to clear it.
+	if p==nil || !ensureTarget() {return false}
 	drew := false
 	fullFailed := false
 	com(target, 48)
@@ -1840,15 +1840,21 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 	case 0x0f:
 		var ps paintStruct
 		dc := call(user, "BeginPaint", h, ptr(&ps))
+		drawn:=false
 		if !panoramaActive() {
 			paintStartupBackground(h, dc, startupCanvasBrush)
-			q,p:=visible()
-			drawn:=renderGPU()
+			drawn=renderGPU()
 			if !drawn {drawn=renderCPU(dc)}
-			if drawn&&p!=nil&&q.path==current {startupMark("first_image_drawn")}
 		}
 		call(user, "EndPaint", h, ptr(&ps))
-		if startupHas("first_image_drawn") {startupFlush()}
+		// The regular paint path does not inspect the cache a second time.
+		if drawn&&startupTracePath!=""&&!startupTraceFlushed {
+			q,p:=visible()
+			if p!=nil&&q.path==current {
+				startupMark("first_image_drawn")
+				startupFlush()
+			}
+		}
 		return 0
 	case 0x100:
 		key(w, l)
@@ -2309,7 +2315,7 @@ func main() {
 		return
 	}
 	startupMark("native_windows")
-	initReviewPanels()
+	// Panels are created on first use, not while the empty viewer starts.
 	startupMark("review_panels")
 	call(shell, "DragAcceptFiles", hwnd, 1)
 	call(shell, "DragAcceptFiles", canvas, 1)

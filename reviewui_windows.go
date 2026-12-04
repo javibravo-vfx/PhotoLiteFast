@@ -26,8 +26,15 @@ var reviewFontSize = 24
 var reviewColorsExtra = []uint32{0x4040ff, 0x44dcff, 0x77e35a, 0xffc45a, 0xffffff, 0x202020, 0xe789cc, 0x8c8cff}
 
 func initReviewPanels() {
-	for _, p := range []*uintptr{&reviewToolbar, &reviewProperties, &reviewUtilities, &reviewList, &zoomPanel} {
-		*p = call(user, "CreateWindowExW", 0, u("FotosReviewPanel"), u(""), 0x44000000, 0, 0, 1, 1, hwnd, 0, instance, 0)
+	if hwnd==0||canvas==0||fullscreen {return}
+	create:=func(p *uintptr){
+		if *p==0 {
+			*p=call(user,"CreateWindowExW",0,u("FotosReviewPanel"),u(""),0x44000000,0,0,1,1,hwnd,0,instance,0)
+		}
+	}
+	if current!="" {create(&zoomPanel)}
+	if reviewMode {
+		for _,p:=range []*uintptr{&reviewToolbar,&reviewProperties,&reviewUtilities,&reviewList} {create(p)}
 	}
 }
 func placePanel(h uintptr, r rect, show bool) {
@@ -58,9 +65,8 @@ func placePanel(h uintptr, r rect, show bool) {
 	panelVisible[h] = true
 }
 func layoutReviewPanels() {
-	if reviewToolbar == 0 {
-		return
-	}
+	initReviewPanels()
+	if reviewToolbar==0&&zoomPanel==0 {return}
 	top, bottom := chromeTopHeight(), chromeBottomHeight()
 	if fullscreen {
 		top, bottom = 0, 0

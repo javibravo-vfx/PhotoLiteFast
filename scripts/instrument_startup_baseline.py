@@ -42,8 +42,8 @@ edits = [
     "\t\t\t\tdisplayed = current\n\t\t\t\tstartupMark(\"first_decode_ready\")\n\t\t\t\tif isHDR(current) {"
   ],
   [
-    "\t\t\tif !renderGPU() {renderCPU(dc)}\n\t\t}\n\t\tcall(user, \"EndPaint\", h, ptr(&ps))\n",
-    "\t\t\tq,p:=visible()\n\t\t\tdrawn:=renderGPU()\n\t\t\tif !drawn {drawn=renderCPU(dc)}\n\t\t\tif drawn&&p!=nil&&q.path==current {startupMark(\"first_image_drawn\")}\n\t\t}\n\t\tcall(user, \"EndPaint\", h, ptr(&ps))\n\t\tif startupHas(\"first_image_drawn\") {startupFlush()}\n"
+    "\t\tif !panoramaActive() {\n\t\t\tpaintStartupBackground(h, dc, startupCanvasBrush)\n\t\t\tif !renderGPU() {renderCPU(dc)}\n\t\t}\n\t\tcall(user, \"EndPaint\", h, ptr(&ps))\n",
+    "\t\tdrawn:=false\n\t\tif !panoramaActive() {\n\t\t\tpaintStartupBackground(h, dc, startupCanvasBrush)\n\t\t\tdrawn=renderGPU()\n\t\t\tif !drawn {drawn=renderCPU(dc)}\n\t\t}\n\t\tcall(user, \"EndPaint\", h, ptr(&ps))\n\t\t// The regular paint path does not inspect the cache a second time.\n\t\tif drawn&&startupTracePath!=\"\"&&!startupTraceFlushed {\n\t\t\tq,p:=visible()\n\t\t\tif p!=nil&&q.path==current {\n\t\t\t\tstartupMark(\"first_image_drawn\")\n\t\t\t\tstartupFlush()\n\t\t\t}\n\t\t}\n"
   ],
   [
     "func renderCPU(dc uintptr) {",
