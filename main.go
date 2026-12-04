@@ -820,6 +820,7 @@ func handleResults() {
 			}
 			if r.req.path == current && r.req == req(current, r.req.full) && r.p != nil {
 				displayed = current
+				startupMark("first_decode_ready")
 				if isHDR(current) {
 					for k := range cache {
 						if k.path == current && k.full == r.req.full && k != r.req && (k.look.Layer == r.req.look.Layer || (isEXR(current) && cache[k].linear!=nil && cache[k].linear==r.p.linear)) && k.overscan == r.req.overscan && k.panorama == r.req.panorama {
@@ -1245,7 +1246,7 @@ type bitmapInfo struct {
 	ClrUsed, ClrImportant  uint32
 }
 
-func renderCPU(dc uintptr) {
+func renderCPU(dc uintptr) bool {
 	fill(dc, R(0, 0, cw, ch), bg)
 	q, p := visible()
 	if p == nil {
@@ -1264,7 +1265,7 @@ func renderCPU(dc uintptr) {
 		}
 		text(dc, R(0, ch/2-S(42), cw, S(36)), msg, fg, titleFont, 1)
 		text(dc, R(0, ch/2, cw, S(30)), sub, muted, font, 1)
-		return
+		return false
 	}
 	if q == req(current, false) && wantFull(p) {
 		if f := cache[req(current, true)]; f != nil {
@@ -1281,7 +1282,7 @@ func renderCPU(dc uintptr) {
 	}
 	bi := bitmapInfo{Size: 40, Width: int32(p.w), Height: -int32(p.h), Planes: 1, BitCount: 32}
 	call(gdi, "SetStretchBltMode", dc, 4)
-	call(gdi, "StretchDIBits", dc, n(int(d.L)), n(int(d.T)), n(int(d.R-d.L)), n(int(d.B-d.T)), 0, 0, n(p.w), n(p.h), uintptr(unsafe.Pointer(&p.data[0])), ptr(&bi), 0, 0x00cc0020)
+	blit:=call(gdi, "StretchDIBits", dc, n(int(d.L)), n(int(d.T)), n(int(d.R-d.L)), n(int(d.B-d.T)), 0, 0, n(p.w), n(p.h), uintptr(unsafe.Pointer(&p.data[0])), ptr(&bi), 0, 0x00cc0020)
 	runtime.KeepAlive(p)
 	if q.path == current && q.overscan { drawEXRFrameCPU(dc, p, d) }
 	if q.path == current && !q.overscan && annotationsVisible() {
@@ -1292,6 +1293,7 @@ func renderCPU(dc uintptr) {
 		}
 	}
 	if q.path == current && !q.overscan { drawCropCPU(dc,p,d) }
+	return int32(blit)!=0 && int32(blit)!=-1
 }
 
 func resizeCanvas() {
@@ -1840,9 +1842,13 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		dc := call(user, "BeginPaint", h, ptr(&ps))
 		if !panoramaActive() {
 			paintStartupBackground(h, dc, startupCanvasBrush)
-			if !renderGPU() {renderCPU(dc)}
+			q,p:=visible()
+			drawn:=renderGPU()
+			if !drawn {drawn=renderCPU(dc)}
+			if drawn&&p!=nil&&q.path==current {startupMark("first_image_drawn")}
 		}
 		call(user, "EndPaint", h, ptr(&ps))
+		if startupHas("first_image_drawn") {startupFlush()}
 		return 0
 	case 0x100:
 		key(w, l)
@@ -2224,6 +2230,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		call(user, "DestroyWindow", h)
 		return 0
 	case 2:
+		startupFlush()
 		shutting = true
 		closeContact()
 		closePanorama()
@@ -2255,11 +2262,15 @@ func main() {
 		cleanupStage=os.Args[2]
 		os.Args=append(os.Args[:1],os.Args[3:]...)
 	}
+	startStartupTrace()
+	startupMark("main")
 	startIcons()
+	startupMark("icons")
 	defer stopIcons()
 	if !failed(call(ole, "CoInitializeEx", 0, 2)) {
 		defer call(ole, "CoUninitialize")
 	}
+	startupMark("com")
 	if p := user.NewProc("SetProcessDpiAwarenessContext"); p.Find() == nil {
 		p.Call(n(-4))
 	}
@@ -2272,6 +2283,7 @@ func main() {
 	previewLimit = max(2560, min(4096, max(int(call(user, "GetSystemMetrics", 78)), int(call(user, "GetSystemMetrics", 79)))))
 	startupChromeBrush = call(gdi, "CreateSolidBrush", rgb(27, 27, 29))
 	startupCanvasBrush = call(gdi, "CreateSolidBrush", rgb(19, 19, 19))
+	startupMark("fonts_and_brushes")
 	register := func(name string, proc uintptr, style uint32, background uintptr) bool {
 		wc := wndClass{Style: style, Background: background, Proc: proc, Instance: instance, Cursor: call(user, "LoadCursorW", 0, 32512), Icon: call(user, "LoadIconW", instance, 1), ClassName: u(name)}
 		wc.Size = uint32(unsafe.Sizeof(wc))
@@ -2284,6 +2296,7 @@ func main() {
 	if !register("FotosFastMain", syscall.NewCallback(wndProc), 11, startupChromeBrush) || !register("FotosFastCanvas", syscall.NewCallback(canvasProc), 11, startupCanvasBrush) || !register("FotosReviewPanel", syscall.NewCallback(reviewPanelProc), 3, 0) {
 		return
 	}
+	startupMark("classes")
 	hwnd = call(user, "CreateWindowExW", 0, u("FotosFastMain"), u("Photo Lite Fast"), 0x02cf0000, n(-2147483648), n(-2147483648), n(S(1120)), n(S(740)), 0, 0, instance, 0)
 	if hwnd == 0 {
 		return
@@ -2295,21 +2308,28 @@ func main() {
 	if canvas == 0 {
 		return
 	}
+	startupMark("native_windows")
 	initReviewPanels()
+	startupMark("review_panels")
 	call(shell, "DragAcceptFiles", hwnd, 1)
 	call(shell, "DragAcceptFiles", canvas, 1)
 	resizeCanvas()
 	show := restoreInitialWindow(hwnd)
+	startupMark("restored_window")
 	call(user, "ShowWindow", hwnd, n(show))
 	// Paint the initial invalid regions immediately; do not wait for image I/O.
 	call(user, "RedrawWindow", hwnd, 0, 0, 0x80|0x100) // ALLCHILDREN | UPDATENOW
 	startupPainting = false
+	startupMark("initial_window_painted")
+	if len(os.Args)==1 {startupFlush()}
 	requestTitleLabel()
 	windowStateReady = true
 	queueWindowState(hwnd)
 	call(user, "SetFocus", canvas)
 	if len(os.Args) > 1 {
+		startupMark("initial_open_begin")
 		openPath(os.Args[1])
+		startupMark("initial_open_dispatched")
 	}
 	call(user,"SetTimer",hwnd,updateTimer,15000,0)
 	if cleanupStage!="" {go cleanupUpdateHelper(cleanupStage)}
