@@ -335,6 +335,14 @@ func readEXRBatch(path string, limit, mw, mh int, layers []string, done <-chan s
 	if e != nil {
 		return nil, e
 	}
+	return readEXRBatchFrom(f,h,limit,mw,mh,layers,done,overscan...)
+}
+
+// The policy dispatcher can reuse this already-open handle and parsed header
+// rather than reopening the native decoder on fallback.
+func readEXRBatchFrom(f *os.File,h exrHeader,limit,mw,mh int,layers []string,done <-chan struct{},overscan ...bool) ([]*linearImage,error) {
+	if len(layers)==0||len(layers)>12 {return nil,errors.New("invalid EXR batch size")}
+	if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
 	block := 1
 	if h.Compression == 3 {
 		block = 16

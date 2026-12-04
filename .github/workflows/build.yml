@@ -258,7 +258,7 @@ jobs:
           $env:PHOTO_EXR_PERF_MATRIX = (Resolve-Path tests/perf-matrix).Path
           go test -c -o PhotoLiteFast/matrix-test.exe .
           if ($LASTEXITCODE -ne 0) { throw "Matrix test compilation failed" }
-          & ./PhotoLiteFast/matrix-test.exe '-test.v' '-test.run=^TestDecoderMatrixParity$'
+          & ./PhotoLiteFast/matrix-test.exe '-test.v' '-test.run=^Test(DecoderMatrixParity|EXRAutoPolicyFallback)$'
           if ($LASTEXITCODE -ne 0) { throw "Decoder matrix parity failed" }
           & ./PhotoLiteFast/matrix-test.exe '-test.run=^$' '-test.bench=^Benchmark(EXRDecoderMatrix|EXRPageMatrix|EXROpenStableCompatible|SDROpenStableCompatible)$' '-test.benchtime=2x' '-test.count=1' '-test.benchmem' | Tee-Object -FilePath exr-matrix-candidate.txt
           if ($LASTEXITCODE -ne 0) { throw "Candidate benchmark failed" }

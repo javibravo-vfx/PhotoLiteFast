@@ -204,10 +204,7 @@ func decodeColor(q request, limit, maxW, maxH int) *pixels {
 	var l *linearImage
 	var e error
 	if strings.HasSuffix(strings.ToLower(q.path), ".exr") {
-		l, e = readEXR(q.path, limit, maxW, maxH, q.look.Layer, q.overscan)
-		if e != nil {
-			l, e = readEXRCore(q.path, limit, maxW, maxH, q.look.Layer, q.overscan)
-		}
+		l,e=readEXRAuto(q.path,limit,maxW,maxH,q.look.Layer,q.overscan)
 	} else {
 		l, e = readHDR(q.path, limit, maxW, maxH)
 	}

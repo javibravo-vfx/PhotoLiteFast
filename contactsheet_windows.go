@@ -113,9 +113,7 @@ func decodeContactBatch(path string,layers []string,preferCore bool,done <-chan 
 		if err==nil||exrBatchCancelled(done){return out,err}
 		return readEXRBatch(path,contactThumbLimit,0,0,layers,done)
 	}
-	out,err=readEXRBatch(path,contactThumbLimit,0,0,layers,done)
-	if err==nil||exrBatchCancelled(done){return out,err}
-	return readEXRCoreBatch(path,contactThumbLimit,layers,done)
+	return readEXRAutoBatch(path,contactThumbLimit,0,0,layers,done)
 }
 func nextContactTile() {
 	if sheet==nil || sheetBusy || shutting {return}
