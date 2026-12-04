@@ -23,6 +23,7 @@ type linearImage struct {
 	Layers              []string
 	HasAlpha            bool
 	ColorSource         string
+	fromCore            bool // internal decoder provenance; not a color attribute
 	DataWindow, DisplayWindow, ViewWindow exrWindow
 }
 type colorLook struct {

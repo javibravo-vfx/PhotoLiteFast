@@ -294,7 +294,7 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 	allLayers:=make([]string,0,len(choices))
 	for _,v:=range choices {allLayers=append(allLayers,v.label)}
 	for i,c:=range selected {
-		out[i]=&linearImage{W:w,H:h,OW:view.W,OH:view.H,DataWindow:data,DisplayWindow:display,ViewWindow:view,Data:make([]float32,w*h*4),Space:space,ColorSource:source,Codec:codec,Layer:c.label,Layers:allLayers,HasAlpha:alphas[i]}
+		out[i]=&linearImage{W:w,H:h,OW:view.W,OH:view.H,DataWindow:data,DisplayWindow:display,ViewWindow:view,Data:make([]float32,w*h*4),Space:space,ColorSource:source,Codec:codec,Layer:c.label,Layers:allLayers,HasAlpha:alphas[i],fromCore:true}
 	}
 	l:=out[0]
 	// Map the preview to its source samples once. The ranges assigned to

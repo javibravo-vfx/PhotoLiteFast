@@ -350,6 +350,7 @@ func readEXRBatch(path string, limit, mw, mh int, layers []string, done <-chan s
 	if e != nil {
 		return nil, e
 	}
+	if len(layers)>1 && int64(w)*int64(ht)*16*int64(len(layers))>64<<20 { return nil, errors.New("EXR batch output exceeds memory budget") }
 	type binding struct { image *linearImage; component int }
 	selected := make(map[string][]binding)
 	out := make([]*linearImage, 0, len(layers))

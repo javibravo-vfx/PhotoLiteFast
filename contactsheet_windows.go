@@ -8,8 +8,8 @@ import (
 	"unsafe"
 )
 
-// Independent, page-sized thumbnail cache. Nothing is allocated or decoded
-// until the contact-sheet button is pressed. Only one decode is in flight.
+// Independent, page-sized linear thumbnail cache. Nothing is allocated or
+// decoded until the contact-sheet button is pressed. Only one batch is in flight.
 type sheetThumb struct {
 	layer string
 	linear *linearImage
@@ -24,12 +24,18 @@ type sheetState struct {
 	generation uint64
 	look colorLook
 	tiles []sheetThumb
+	cancel chan struct{}
+	batchTried bool
+	preferCore bool
 }
 type sheetResult struct {
 	path string
 	generation uint64
 	index int
 	tile sheetThumb
+	page <-chan struct{}
+	batch []*linearImage
+	isBatch bool
 }
 var sheet *sheetState
 var sheetSerial uint64
@@ -53,7 +59,9 @@ func toggleContact() {
 	layers:=contactLayers()
 	if len(layers)<2 {return}
 	if panoramaActive() {closePanorama()}
-	sheet=&sheetState{path:current,layers:append([]string(nil),layers...)}
+	preferCore:=false
+	if p:=hdrImage();p!=nil&&p.linear!=nil {preferCore=p.linear.fromCore}
+	sheet=&sheetState{path:current,layers:append([]string(nil),layers...),preferCore:preferCore}
 	if sheetResults==nil {sheetResults=make(chan sheetResult,1)}
 	inspectSample=pixelReadout{}
 	contactPage(0)
@@ -62,14 +70,18 @@ func toggleContact() {
 }
 func closeContact() {
 	if sheet==nil {return}
+	if sheet.cancel!=nil {close(sheet.cancel)}
 	sheet=nil
 	sheetSerial++
-	// The currently reading thumbnail may finish; no further I/O is started.
+	// Cancel cooperatively between chunks; never wait for a storage read.
 	if !shutting {call(user,"InvalidateRect",canvas,0,0)}
 }
 func contactPage(page int) {
 	if sheet==nil {return}
 	page=max(0,min(contactPageCount(len(sheet.layers))-1,page))
+	if sheet.cancel!=nil {close(sheet.cancel)}
+	sheet.cancel=make(chan struct{})
+	sheet.batchTried=false
 	sheet.page=page
 	first,last:=contactPageBounds(len(sheet.layers),page)
 	sheet.tiles=make([]sheetThumb,last-first)
@@ -91,28 +103,53 @@ func refreshContact() {
 	nextContactTile()
 	call(user,"InvalidateRect",canvas,0,0)
 }
+// Use the decoder that already opened the displayed image. If it cannot
+// handle the requested page, retain the alternative decoder as a fallback.
+func decodeContactBatch(path string,layers []string,preferCore bool,done <-chan struct{}) ([]*linearImage,error) {
+	var out []*linearImage
+	var err error
+	if preferCore {
+		out,err=readEXRCoreBatch(path,contactThumbLimit,layers,done)
+		if err==nil||exrBatchCancelled(done){return out,err}
+		return readEXRBatch(path,contactThumbLimit,0,0,layers,done)
+	}
+	out,err=readEXRBatch(path,contactThumbLimit,0,0,layers,done)
+	if err==nil||exrBatchCancelled(done){return out,err}
+	return readEXRCoreBatch(path,contactThumbLimit,layers,done)
+}
 func nextContactTile() {
 	if sheet==nil || sheetBusy || shutting {return}
+	path,k,g,h:=sheet.path,sheet.look,sheet.generation,hwnd
+	page,preferCore,ch:=sheet.cancel,sheet.preferCore,sheetResults
+	if !sheet.batchTried {
+		sheet.batchTried=true
+		layers:=make([]string,len(sheet.tiles))
+		for i,t:=range sheet.tiles {layers[i]=t.layer}
+		sheetBusy=true
+		go func(){
+			out,_:=decodeContactBatch(path,layers,preferCore,page)
+			ch<-sheetResult{path:path,generation:g,page:page,batch:out,isBatch:true}
+			call(user,"PostMessageW",h,sheetDoneMsg,0,0)
+		}()
+		return
+	}
 	for i,t:=range sheet.tiles {
 		if t.done {continue}
 		sheetBusy=true
-		path,k,g,h:=sheet.path,sheet.look,sheet.generation,hwnd
 		k.Layer=t.layer
-		ch:=sheetResults
 		go func(i int,t sheetThumb) {
-			if t.linear==nil {
-				l,e:=readEXR(path,contactThumbLimit,0,0,t.layer)
-				if e!=nil || l==nil || l.Layer!=t.layer {l,e=readEXRCore(path,contactThumbLimit,0,0,t.layer)}
-				if e==nil && l!=nil && l.Layer==t.layer {t.linear=l}
+			if t.linear==nil&&!exrBatchCancelled(page) {
+				// A malformed, unsupported or memory-heavy batch may still
+				// contain individual AOVs the previous decoder can display.
+				out,e:=decodeContactBatch(path,[]string{t.layer},preferCore,page)
+				if e==nil&&len(out)==1&&out[0].Layer==t.layer {t.linear=out[0]}
 			}
-			if t.linear!=nil {
+			if t.linear!=nil&&!exrBatchCancelled(page) {
 				t.w,t.h=t.linear.W,t.linear.H
 				t.bgra=displayLinear(t.linear,k)
-			} else {
-				t.failed=true
-			}
+			} else {t.failed=true}
 			t.done=true
-			ch<-sheetResult{path,g,i,t}
+			ch<-sheetResult{path:path,generation:g,index:i,tile:t,page:page}
 			call(user,"PostMessageW",h,sheetDoneMsg,0,0)
 		}(i,t)
 		return
@@ -122,13 +159,21 @@ func receiveContactTile() {
 	select {
 	case r:=<-sheetResults:
 		sheetBusy=false
-		if sheet!=nil && r.generation==sheet.generation && r.index>=0 && r.index<len(sheet.tiles) {
-			sheet.tiles[r.index]=r.tile
+		if sheet!=nil && sheet.path==r.path && sheet.cancel==r.page {
+			if r.isBatch {
+				// A look adjustment during decoding does not invalidate
+				// the immutable float data. A page change does.
+				for i,l:=range r.batch {
+					if i<len(sheet.tiles)&&l!=nil&&l.Layer==sheet.tiles[i].layer {sheet.tiles[i].linear=l}
+				}
+			} else if r.index>=0 && r.index<len(sheet.tiles) {
+				if r.generation==sheet.generation {
+					sheet.tiles[r.index]=r.tile
+				} else if r.tile.linear!=nil && sheet.tiles[r.index].layer==r.tile.layer {
+					sheet.tiles[r.index].linear=r.tile.linear
+				}
+			}
 			call(user,"InvalidateRect",canvas,0,0)
-		} else if sheet!=nil && sheet.path==r.path && r.tile.linear!=nil && r.index>=0 && r.index<len(sheet.tiles) && sheet.tiles[r.index].layer==r.tile.layer {
-			// A slider moved during decode. Preserve the source thumbnail,
-			// but never display pixels transformed with an outdated look.
-			sheet.tiles[r.index].linear=r.tile.linear
 		}
 		nextContactTile()
 	default:
