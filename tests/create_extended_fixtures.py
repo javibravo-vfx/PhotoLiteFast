@@ -23,3 +23,25 @@ for codec in ("PIZ", "ZIP"):
     }
     with OpenEXR.File(header, channels) as f:
         f.write(str(out / ("metadata_" + codec + ".exr")))
+
+
+# Non-constant channels, odd dimensions and multiple chunks to expose
+# stale buffers, edge rows, incorrect channel mapping and worker overlap.
+h, w = 721, 1281
+y, x = np.indices((h, w), dtype=np.float32)
+multi = {}
+for i, layer in enumerate(("", "diffuse.", "specular.", "reflection.")):
+    for j, channel in enumerate("RGB"):
+        multi[layer + channel] = (((x * (j + 1) + y * (i + 2)) % 257) / 128 + i * .1).astype(np.float16)
+multi["depth.Z"] = (x + y * .25).astype(np.float32)
+for codec in ("PIZ", "DWAA", "DWAB", "ZIP"):
+    header = {"compression": getattr(OpenEXR, codec + "_COMPRESSION")}
+    with OpenEXR.File(header, multi) as f:
+        f.write(str(out / ("multi_" + codec + ".exr")))
+# Tiled level-zero image with partial right and bottom tiles.
+tile = OpenEXR.TileDescription()
+tile.xSize, tile.ySize = 64, 64
+tile.mode = OpenEXR.ONE_LEVEL
+tile.roundingMode = OpenEXR.ROUND_DOWN
+with OpenEXR.File({"compression": OpenEXR.PIZ_COMPRESSION, "type": OpenEXR.tiledimage, "tiles": tile}, multi) as f:
+    f.write(str(out / "multi_tiled.exr"))
