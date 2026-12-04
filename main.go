@@ -471,6 +471,7 @@ type result struct {
 	req          request
 	p            *pixels
 	paths        []string
+	exrInfo      map[string]os.FileInfo
 	folder       bool
 	epoch        int
 	copy         bool
@@ -616,10 +617,29 @@ func decodeWIC(q request, limit, maxW, maxH int) *pixels {
 	return &pixels{w: w, h: h, origW: int(ow), origH: int(oh), data: data, fileSize: fileSize, info: st}
 }
 func launch(q request) {
-	if q.path == "" || pendingDeletes[docKey(q.path)] || jobs[q] || cache[q] != nil || bad[q] || len(jobs) >= 2 {
+	if q.path == "" || pendingDeletes[docKey(q.path)] || bad[q] {return}
+	if cache[q]!=nil {
+		if q.path==current {touch(q)}
 		return
 	}
-	linear := cachedLinear(q)
+	if jobs[q] || len(jobs)>=2 {return}
+	sourceKey, linear := cachedLinear(q)
+	if linear!=nil && isEXR(q.path) {
+		// Selecting the explicit name of the default AOV (e.g. RGB)
+		// should not rerender or upload the same pixels.
+		oldLook,newLook:=sourceKey.look,q.look
+		oldLook.Layer="";newLook.Layer=""
+		if oldLook==newLook {
+			cache[q]=linear
+			if t:=textures[sourceKey];t!=0 {
+				textures[q]=t;gpuBytes[q]=gpuBytes[sourceKey]
+				delete(textures,sourceKey);delete(gpuBytes,sourceKey)
+			}
+			delete(cache,sourceKey);delete(touched,sourceKey)
+			touch(q)
+			return
+		}
+	}
 	var sdr *pixels
 	if !isHDR(q.path) {
 		sdr = cachedSDR(q)
@@ -641,7 +661,7 @@ func launch(q request) {
 	go func() {
 		var p *pixels
 		if linear != nil {
-			p = linearPixels(q, linear)
+			if isEXR(q.path) {p=linearPixelsCached(q,linear)} else {p=linearPixels(q,linear.linear)}
 		} else if sdr != nil {
 			p = sdrPixels(q, sdr)
 		} else {
@@ -661,11 +681,7 @@ func dropTexture(q request) {
 }
 func remove(q request) { dropTexture(q); delete(cache, q); delete(touched, q) }
 func trimCache() {
-	var total int64
-	for _, p := range cache {
-		total += pBytes(p)
-	}
-	for total > ramBudget || len(cache) > 15 {
+	for cacheMemory(cache) > ramBudget || len(cache) > 15 {
 		var oldest request
 		age := ^uint64(0)
 		for q := range cache {
@@ -680,7 +696,6 @@ func trimCache() {
 		if oldest.path == "" {
 			break
 		}
-		total -= pBytes(cache[oldest])
 		remove(oldest)
 	}
 }
@@ -765,6 +780,7 @@ func handleResults() {
 			}
 			if r.folder {
 				if r.epoch == epoch {
+					for path,info:=range r.exrInfo {invalidateEXRRevision(path,info)}
 					folderScanPending = false
 					files = filterDeletedPaths(r.paths, scanExcluded, pendingDeletes)
 					scanExcluded = map[string]bool{}
@@ -798,6 +814,7 @@ func handleResults() {
 			if r.p == nil {
 				bad[r.req] = true
 			} else {
+				if isEXR(r.req.path) {invalidateEXRRevision(r.req.path,r.p.info)}
 				cache[r.req] = r.p
 				touch(r.req)
 			}
@@ -805,7 +822,7 @@ func handleResults() {
 				displayed = current
 				if isHDR(current) {
 					for k := range cache {
-						if k.path == current && k.full == r.req.full && k != r.req && k.look.Layer == r.req.look.Layer && k.overscan == r.req.overscan && k.panorama == r.req.panorama {
+						if k.path == current && k.full == r.req.full && k != r.req && (k.look.Layer == r.req.look.Layer || (isEXR(current) && cache[k].linear!=nil && cache[k].linear==r.p.linear)) && k.overscan == r.req.overscan && k.panorama == r.req.panorama {
 							remove(k)
 						}
 					}
@@ -824,7 +841,8 @@ func openPath(path string) {
 	if a, e := filepath.Abs(path); e == nil {
 		path = a
 	}
-	if fi, e := os.Stat(path); e == nil && fi.IsDir() {
+	fi, statErr := os.Stat(path)
+	if statErr == nil && fi.IsDir() {
 		entries, _ := os.ReadDir(path)
 		names := []string{}
 		for _, f := range entries {
@@ -837,8 +855,12 @@ func openPath(path string) {
 			return
 		}
 		path = filepath.Join(path, names[0])
+		fi=nil // metadata belongs to the directory, not the selected file
 	}
+	changed:=false
+	if isEXR(path)&&statErr==nil&&fi!=nil {changed=invalidateEXRRevision(path,fi)}
 	if pendingDeletes[docKey(path)] || current != "" && strings.EqualFold(current, path) {
+		if changed {schedule();redraw()}
 		return
 	}
 	if current == "" || !strings.EqualFold(folderDir, filepath.Dir(path)) {
@@ -855,16 +877,25 @@ func openPath(path string) {
 		files = []string{path}
 		index = 0
 		dir := filepath.Dir(path)
+		// Directory entries on Windows already contain size and timestamp;
+		// Info() returns those fields without another network file lookup.
+		watch:=make(map[string]bool)
+		for q:=range cache {if isEXR(q.path)&&strings.EqualFold(filepath.Dir(q.path),dir){watch[docKey(q.path)]=true}}
 		go func() {
 			entries, _ := os.ReadDir(dir)
 			a := []string{}
+			observed:=make(map[string]os.FileInfo)
 			for _, f := range entries {
 				if !f.IsDir() && (ext[strings.ToLower(filepath.Ext(f.Name()))] || strings.EqualFold(f.Name(), filepath.Base(path))) {
-					a = append(a, filepath.Join(dir, f.Name()))
+					p:=filepath.Join(dir,f.Name())
+					a=append(a,p)
+					if watch[docKey(p)] {
+						if info,err:=f.Info();err==nil {observed[p]=info}
+					}
 				}
 			}
 			sort.Slice(a, func(i, j int) bool { return natural(filepath.Base(a[i]), filepath.Base(a[j])) })
-			results <- result{folder: true, paths: a, epoch: e}
+			results <- result{folder: true, paths: a, exrInfo:observed, epoch: e}
 			call(user, "PostMessageW", h, doneMsg, 0, 0)
 		}()
 	}
@@ -1026,7 +1057,7 @@ func upload(q request, p *pixels) uintptr {
 		var oldest request
 		age := ^uint64(0)
 		for k := range textures {
-			if k.path == current && k.full == false {
+			if k.path == current && !k.full && k==req(current,false) {
 				continue
 			}
 			if touched[k] < age {

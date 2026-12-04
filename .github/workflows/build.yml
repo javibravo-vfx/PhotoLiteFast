@@ -226,7 +226,7 @@ jobs:
           $env:PHOTO_EXR_EXTENDED_FIXTURES = (Resolve-Path tests/extended-fixtures).Path
           go test -c -o portable-extended/smoke-test.exe .
           if ($LASTEXITCODE -ne 0) { throw "Smoke test compilation failed" }
-          & ./portable-extended/smoke-test.exe '-test.v' '-test.run=Test(PortableExtendedDecoder|CoreParallelParity|CoreBatchParity)$'
+          & ./portable-extended/smoke-test.exe '-test.v' '-test.run=Test(PortableExtendedDecoder|CoreParallelParity|CoreBatchParity|EXRAOVCache)$'
           if ($LASTEXITCODE -ne 0) { throw "Extended decoder smoke test failed" }
           & ./portable-extended/smoke-test.exe '-test.run=^$' '-test.bench=^BenchmarkCore(Multichannel|ContactSheet)$' '-test.benchtime=3x' '-test.count=1' '-test.benchmem' | Tee-Object -FilePath exr-benchmark.txt
           if ($LASTEXITCODE -ne 0) { throw "EXR benchmark failed" }
