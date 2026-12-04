@@ -264,8 +264,8 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 		}
 		if reuse && (!coreSampleRange(ox+data.X-view.X,cw,view.W,w)||!coreSampleRange(oy+data.Y-view.Y,ch,view.H,h)){return nil}
 		tasks=append(tasks,chunkTask{c,ox,oy})
-		maxPixels=max(maxPixels,int64(cw)*int64(ch))
-		maxUnpacked=max(maxUnpacked,c.Unpacked)
+		if pixels := int64(cw)*int64(ch); pixels > maxPixels { maxPixels = pixels }
+		if c.Unpacked > maxUnpacked { maxUnpacked = c.Unpacked }
 		return nil
 	}
 	if choice.storage==0 {
@@ -296,7 +296,7 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 		// an estimate rather than a hard cap on library-internal allocations.
 		workers=coreWorkerCount(len(tasks),runtime.GOMAXPROCS(0),maxPixels,maxUnpacked)
 	}
-	workers=max(1,min(workers,len(tasks),4))
+	workers=max(1,min(workers,min(len(tasks),4)))
 	run:=func(start,end int)error {
 		// Stable pinned storage throughout the lifetime of this worker's C
 		// pipeline. No native pointer outlives the pinned Go allocations.
