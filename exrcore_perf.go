@@ -18,7 +18,7 @@ func coreWorkerCount(chunks,cpus int,pixels int64,unpacked uint64) int {
 	if pixels*int64(chunks)<262144{return 1}
 	per:=uint64(pixels)*16+unpacked*4
 	budget:=uint64(96<<20)
-	n:=min(4,cpus,chunks)
+	n:=min(4,min(cpus,chunks))
 	if per>0 {n=min(n,int(budget/per))}
 	return max(1,n)
 }
