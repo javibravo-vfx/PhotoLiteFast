@@ -249,12 +249,52 @@ jobs:
           name: PhotoLiteFast-Windows-x64-Portable
           path: PhotoLiteFast_*_Windows_x64_Portable.zip
 
-      - name: EXR decoder and stable comparison matrix
+      - name: Generate EXR performance matrix
         if: github.event_name == 'pull_request' && github.head_ref == 'perf/exr-multichannel'
         shell: pwsh
         run: |
           python tests/create_perf_matrix.py
           if ($LASTEXITCODE -ne 0) { throw "Matrix fixture generation failed" }
+
+      - name: Measure actual Windows startup against v0.40.0
+        if: github.event_name == 'pull_request' && github.head_ref == 'perf/exr-multichannel'
+        shell: pwsh
+        run: |
+          python -m pip install "Pillow==11.3.0"
+          if ($LASTEXITCODE -ne 0) { throw "Startup fixture dependency failed" }
+          git fetch --depth=1 origin refs/tags/v0.40.0
+          if ($LASTEXITCODE -ne 0) { throw "Stable tag fetch failed" }
+          if ((git rev-parse FETCH_HEAD).Trim() -ne "d66234c245a0cc6e00a38e6bf7dc845934fe4d40") { throw "Stable tag changed" }
+          $baseline = Join-Path $env:RUNNER_TEMP plf-startup-stable
+          git worktree add --detach $baseline FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Stable checkout failed" }
+          python scripts/instrument_startup_baseline.py $baseline
+          if ($LASTEXITCODE -ne 0) { throw "Stable instrumentation failed" }
+          Copy-Item startup_trace_windows.go $baseline
+          Push-Location $baseline
+          try {
+            python scripts/build_resources.py
+            if ($LASTEXITCODE -ne 0) { throw "Stable resource generation failed" }
+            go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast.exe .
+            if ($LASTEXITCODE -ne 0) { throw "Stable startup build failed" }
+          } finally { Pop-Location }
+          python scripts/benchmark_startup_windows.py --stable "$baseline/PhotoLiteFast.exe" --candidate PhotoLiteFast/PhotoLiteFast.exe --trials 4
+          if ($LASTEXITCODE -ne 0) { throw "Startup GUI benchmark failed" }
+          Get-Content startup-results.md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request' && github.head_ref == 'perf/exr-multichannel'
+        with:
+          name: Windows-startup-comparison
+          path: |
+            startup-results.json
+            startup-results.md
+          if-no-files-found: warn
+
+      - name: EXR decoder and stable comparison matrix
+        if: github.event_name == 'pull_request' && github.head_ref == 'perf/exr-multichannel'
+        shell: pwsh
+        run: |
           $env:PHOTO_EXR_PERF_MATRIX = (Resolve-Path tests/perf-matrix).Path
           go test -c -o PhotoLiteFast/matrix-test.exe .
           if ($LASTEXITCODE -ne 0) { throw "Matrix test compilation failed" }
