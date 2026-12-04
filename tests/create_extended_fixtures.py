@@ -45,3 +45,14 @@ tile.mode = OpenEXR.ONE_LEVEL
 tile.roundingMode = OpenEXR.ROUND_DOWN
 with OpenEXR.File({"compression": OpenEXR.PIZ_COMPRESSION, "type": OpenEXR.tiledimage, "tiles": tile}, multi) as f:
     f.write(str(out / "multi_tiled.exr"))
+
+# Multipart fixture: two different windows, one scanline part and one tiled.
+# Same display window and pixel aspect ratio across parts, as required.
+display = (np.array([0, 0], dtype=np.int32), np.array([w-1, h-1], dtype=np.int32))
+def shifted(dx, dy):
+    return (np.array([dx, dy], dtype=np.int32), np.array([w-1+dx, h-1+dy], dtype=np.int32))
+alpha = ((x + y) % 257 / 256).astype(np.float16)
+part0 = OpenEXR.Part({"compression": OpenEXR.PIZ_COMPRESSION, "type": OpenEXR.scanlineimage, "dataWindow": shifted(-8,-4), "displayWindow": display}, {**multi, "A": alpha})
+part1 = OpenEXR.Part({"compression": OpenEXR.ZIP_COMPRESSION, "type": OpenEXR.tiledimage, "tiles": tile, "dataWindow": shifted(3,2), "displayWindow": display}, {**multi, "A": alpha})
+with OpenEXR.File([part0, part1]) as f:
+    f.write(str(out / "multi_multipart.exr"))

@@ -90,3 +90,21 @@ func BenchmarkCoreContactSheet(b *testing.B) {
 		}
 	}
 }
+
+func TestCoreBatchMultipart(t *testing.T) {
+	dir:=os.Getenv("PHOTO_EXR_EXTENDED_FIXTURES")
+	if dir=="" {t.Skip("extended fixtures not requested")}
+	p:=filepath.Join(dir,"multi_multipart.exr")
+	layers:=[]string{"Part 1 / RGB","Part 2 / diffuse","Part 1 / depth.Z","Part 2 / RGB"}
+	for _,over:=range []bool{false,true} {
+		out,e:=readEXRCoreBatchMode(p,384,0,0,layers,0,true,nil,over)
+		if e!=nil {t.Fatal(e)}
+		for i,layer:=range layers {
+			want,e:=readEXRCoreMode(p,384,0,0,layer,1,false,over)
+			if e!=nil {t.Fatal(e)}
+			got:=out[i]
+			if got.W!=want.W||got.H!=want.H||got.Layer!=want.Layer||got.ViewWindow!=want.ViewWindow||got.DataWindow!=want.DataWindow||got.DisplayWindow!=want.DisplayWindow||got.HasAlpha!=want.HasAlpha||len(got.Data)!=len(want.Data){t.Fatal("multipart metadata mismatch",layer)}
+			for j,v:=range want.Data {if math.Float32bits(v)!=math.Float32bits(got.Data[j]){t.Fatalf("%s sample %d: %g != %g",layer,j,v,got.Data[j])}}
+		}
+	}
+}
