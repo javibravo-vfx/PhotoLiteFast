@@ -50,6 +50,9 @@ func loadCore() error {
 	return coreErr
 }
 
+// Convert pointers directly at every call site, not through a uintptr
+// helper: the compiler must see the conversion to keep Go objects alive
+// and off movable goroutine stacks while the native call is in flight.
 //go:uintptrescapes
 func coreCall(name string, args ...uintptr) error {
 	p := coreProcs[name]
@@ -62,7 +65,6 @@ func coreCall(name string, args ...uintptr) error {
 	}
 	return nil
 }
-func cptr[T any](p *T) uintptr { return uintptr(unsafe.Pointer(p)) }
 func cString(p uintptr) string {
 	if p == 0 {
 		return ""
@@ -119,7 +121,7 @@ type corePipeline struct {
 
 func coreChannels(ctx uintptr, part int) ([]exrChannel, error) {
 	var p uintptr
-	if e := coreCall("get_channels", ctx, uintptr(part), cptr(&p)); e != nil || p == 0 {
+	if e := coreCall("get_channels", ctx, uintptr(part), uintptr(unsafe.Pointer(&p))); e != nil || p == 0 {
 		return nil, errors.New("invalid EXR channel list")
 	}
 	cl := (*coreChannelList)(unsafe.Pointer(p))
@@ -175,19 +177,19 @@ func readEXRCoreBatchMode(path string, limit,mw,mh int, layers []string, workers
 		return nil, e
 	}
 	var ctx uintptr
-	if e = coreCall("start_read", cptr(&ctx), cptr(name), 0); e != nil {
+	if e = coreCall("start_read", uintptr(unsafe.Pointer(&ctx)), uintptr(unsafe.Pointer(name)), 0); e != nil {
 		return nil, e
 	}
-	defer func() { coreCall("finish", cptr(&ctx)) }()
+	defer func() { coreCall("finish", uintptr(unsafe.Pointer(&ctx))) }()
 	var count int32
-	if e = coreCall("get_count", ctx, cptr(&count)); e != nil || count < 1 || count > 256 {
+	if e = coreCall("get_count", ctx, uintptr(unsafe.Pointer(&count))); e != nil || count < 1 || count > 256 {
 		return nil, errors.New("unsupported EXR part count")
 	}
 	var choices []corePartLayer
 	for part := 0; part < int(count); part++ {
 		if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
 		var st int32
-		if coreCall("get_storage", ctx, uintptr(part), cptr(&st)) != nil || st > 1 {
+		if coreCall("get_storage", ctx, uintptr(part), uintptr(unsafe.Pointer(&st))) != nil || st > 1 {
 			continue
 		}
 		ch, e := coreChannels(ctx, part)
@@ -232,7 +234,7 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 	var e error
 	part := uintptr(choice.part)
 	var box [4]int32
-	if e = coreCall("get_data_window", ctx, part, cptr(&box)); e != nil {
+	if e = coreCall("get_data_window", ctx, part, uintptr(unsafe.Pointer(&box))); e != nil {
 		return nil, e
 	}
 	ow, oh := int(box[2])-int(box[0])+1, int(box[3])-int(box[1])+1
@@ -240,7 +242,7 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 	if !data.valid() || ow > 200000 || oh > 200000 || int64(ow)*int64(oh) > 1000000000 { return nil, errors.New("invalid EXR data window") }
 	var db [4]int32
 	display := data
-	if e = coreCall("get_display_window", ctx, part, cptr(&db)); e != nil { return nil, e }
+	if e = coreCall("get_display_window", ctx, part, uintptr(unsafe.Pointer(&db))); e != nil { return nil, e }
 	display = exrWindow{int(db[0]), int(db[1]), int(db[2])-int(db[0])+1, int(db[3])-int(db[1])+1}
 	if !display.valid() { display = data }
 	view := exrView(data, display, overscan)
@@ -265,23 +267,23 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 	space := "ACEScg (assumed)"
 	var chrom [8]float32
 	k, _ := syscall.BytePtrFromString("chromaticities")
-	if coreCall("attr_get_chromaticities", ctx, part, cptr(k), cptr(&chrom)) == nil {
+	if coreCall("attr_get_chromaticities", ctx, part, uintptr(unsafe.Pointer(k)), uintptr(unsafe.Pointer(&chrom))) == nil {
 		metadata.primaries = identifyPrimaries(chrom, "Unknown primaries (linear sRGB assumed)")
 	}
 	k, _ = syscall.BytePtrFromString("acesImageContainerFlag")
 	var aces int32
-	metadata.aces = coreCall("attr_get_int", ctx, part, cptr(k), cptr(&aces)) == nil && aces == 1
+	metadata.aces = coreCall("attr_get_int", ctx, part, uintptr(unsafe.Pointer(k)), uintptr(unsafe.Pointer(&aces))) == nil && aces == 1
 	for _, name := range colorKeys {
 		k, _ := syscall.BytePtrFromString(name)
 		var length int32
 		var value uintptr
-		if coreCall("attr_get_string", ctx, part, cptr(k), cptr(&length), cptr(&value)) == nil && length > 0 && length <= 4096 && value != 0 {
+		if coreCall("attr_get_string", ctx, part, uintptr(unsafe.Pointer(k)), uintptr(unsafe.Pointer(&length)), uintptr(unsafe.Pointer(&value))) == nil && length > 0 && length <= 4096 && value != 0 {
 			metadata.add(name, string(unsafe.Slice((*byte)(unsafe.Pointer(value)), int(length))))
 		}
 	}
 	space, source := metadata.resolve(space)
 	var comp int32
-	coreCall("get_compression", ctx, part, cptr(&comp))
+	coreCall("get_compression", ctx, part, uintptr(unsafe.Pointer(&comp)))
 	codec := fmt.Sprintf("EXR %d", comp)
 	names := []string{"None", "RLE", "ZIPS", "ZIP", "PIZ", "PXR24", "B44", "B44A", "DWAA", "DWAB", "HTJ2K256", "HTJ2K32", "LJ2K", "ZSTD"}
 	if comp >= 0 && int(comp) < len(names) {
@@ -304,7 +306,7 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 	add:=func(c coreChunk,ox,oy,expectedW,expectedH int)error {
 		cw,ch:=int(c.W),int(c.H)
 		if cw<=0||ch<=0||ox<0||oy<0||ox+cw>ow||oy+ch>oh||cw!=expectedW||ch!=expectedH||int64(cw)*int64(ch)>16000000||c.Unpacked>256<<20 {
-			return errors.New("invalid EXR chunk geometry")
+			return fmt.Errorf("invalid EXR chunk geometry: got %dx%d at %d,%d, expected %dx%d in %dx%d, unpacked %d",cw,ch,ox,oy,expectedW,expectedH,ow,oh,c.Unpacked)
 		}
 		if reuse && (!coreSampleRange(ox+data.X-view.X,cw,view.W,w)||!coreSampleRange(oy+data.Y-view.Y,ch,view.H,h)){return nil}
 		tasks=append(tasks,chunkTask{c,ox,oy})
@@ -314,23 +316,23 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 	}
 	if choice.storage==0 {
 		var lines int32
-		if e=coreCall("get_scanlines_per_chunk",ctx,part,cptr(&lines));e!=nil||lines<=0{return nil,errors.New("invalid scanline count")}
+		if e=coreCall("get_scanlines_per_chunk",ctx,part,uintptr(unsafe.Pointer(&lines)));e!=nil||lines<=0{return nil,errors.New("invalid scanline count")}
 		for y:=0;y<oh;y+=int(lines) {
 			if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
 			var c coreChunk
-			if e=coreCall("read_scanline_chunk_info",ctx,part,n(int(box[1])+y),cptr(&c));e!=nil{return nil,e}
-			if int(c.X)!=data.X||int(c.Y)!=data.Y+y{return nil,errors.New("unexpected scanline coordinates")}
+			if e=coreCall("read_scanline_chunk_info",ctx,part,n(int(box[1])+y),uintptr(unsafe.Pointer(&c)));e!=nil{return nil,e}
+			if int(c.X)!=data.X||int(c.Y)!=data.Y+y{return nil,fmt.Errorf("unexpected scanline coordinates: got %d,%d; expected %d,%d",c.X,c.Y,data.X,data.Y+y)}
 			if e=add(c,0,y,ow,min(int(lines),oh-y));e!=nil{return nil,e}
 		}
 	} else {
 		var tw,th,nx,ny int32
-		if coreCall("get_tile_sizes",ctx,part,0,0,cptr(&tw),cptr(&th))!=nil||coreCall("get_tile_counts",ctx,part,0,0,cptr(&nx),cptr(&ny))!=nil||tw<=0||th<=0||nx<=0||ny<=0||int64(nx)*int64(ny)>1000000{return nil,errors.New("invalid EXR tiles")}
+		if coreCall("get_tile_sizes",ctx,part,0,0,uintptr(unsafe.Pointer(&tw)),uintptr(unsafe.Pointer(&th)))!=nil||coreCall("get_tile_counts",ctx,part,0,0,uintptr(unsafe.Pointer(&nx)),uintptr(unsafe.Pointer(&ny)))!=nil||tw<=0||th<=0||nx<=0||ny<=0||int64(nx)*int64(ny)>1000000{return nil,errors.New("invalid EXR tiles")}
 		if int(nx)!=(ow-1)/int(tw)+1||int(ny)!=(oh-1)/int(th)+1{return nil,errors.New("unexpected EXR tile grid")}
 		for y:=0;y<int(ny);y++ {
 			for x:=0;x<int(nx);x++ {
 				if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
 				var c coreChunk
-				if e=coreCall("read_tile_chunk_info",ctx,part,uintptr(x),uintptr(y),0,0,cptr(&c));e!=nil{return nil,e}
+				if e=coreCall("read_tile_chunk_info",ctx,part,uintptr(x),uintptr(y),0,0,uintptr(unsafe.Pointer(&c)));e!=nil{return nil,e}
 				ox,oy:=x*int(tw),y*int(th)
 				if e=add(c,ox,oy,min(int(tw),ow-ox),min(int(th),oh-oy));e!=nil{return nil,e}
 			}
@@ -361,7 +363,7 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 		destroy:=func(){
 			if initialized {
 				// Actual C ABI takes TWO parameters, not three.
-				_ = coreCall("decoding_destroy",ctx,cptr(pipe))
+				_ = coreCall("decoding_destroy",ctx,uintptr(unsafe.Pointer(pipe)))
 				initialized=false
 				*pipe=corePipeline{Size:unsafe.Sizeof(*pipe)}
 			}
@@ -378,10 +380,10 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 				for i:=3;i<len(buf);i+=4 {buf[i]=1}
 			}
 			if initialized && reuse {
-				if e:=coreCall("decoding_update",ctx,part,cptr(&c),cptr(pipe));e!=nil{return e}
+				if e:=coreCall("decoding_update",ctx,part,uintptr(unsafe.Pointer(&c)),uintptr(unsafe.Pointer(pipe)));e!=nil{return e}
 			} else {
 				destroy()
-				if e:=coreCall("decoding_initialize",ctx,part,cptr(&c),cptr(pipe));e!=nil{return e}
+				if e:=coreCall("decoding_initialize",ctx,part,uintptr(unsafe.Pointer(&c)),uintptr(unsafe.Pointer(pipe)));e!=nil{return e}
 				initialized=true
 			}
 			if pipe.Count<1||pipe.Count>1024||pipe.Channels==0{return errors.New("invalid decoder channels")}
@@ -400,7 +402,7 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 					if j==4{j=0;gray=true}
 					a.UserBytes=4;a.UserKind=2
 					a.PixelStride=16;a.LineStride=int32(cw*16)
-					a.Output=cptr(&buf[j])
+					a.Output=uintptr(unsafe.Pointer(&buf[j]))
 				}
 			} else {
 				plans=make([]samplePlan,len(selected))
@@ -415,7 +417,7 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 					found++
 					a.UserBytes=4;a.UserKind=2
 					a.PixelStride=4;a.LineStride=int32(cw*4)
-					a.Output=cptr(&temp[p*int(maxPixels)])
+					a.Output=uintptr(unsafe.Pointer(&temp[p*int(maxPixels)]))
 					for j,selection:=range selections {
 						if component,ok:=selection[name];ok {
 							if component==4 {component=0;plans[j].gray=true}
@@ -427,8 +429,8 @@ func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLaye
 			}
 			// Re-select routines when dimensions change, including edge tiles.
 			// The expensive native scratch allocations remain reusable.
-			if e:=coreCall("decoding_choose_default_routines",ctx,part,cptr(pipe));e!=nil{return e}
-			if e:=coreCall("decoding_run",ctx,part,cptr(pipe));e!=nil{return e}
+			if e:=coreCall("decoding_choose_default_routines",ctx,part,uintptr(unsafe.Pointer(pipe)));e!=nil{return e}
+			if e:=coreCall("decoding_run",ctx,part,uintptr(unsafe.Pointer(pipe)));e!=nil{return e}
 			for y:=0;y<ch;y++ {
 				dy,keepY:=sampleEXR(task.oy+y+data.Y-view.Y,view.H,h)
 				if !keepY{continue}
