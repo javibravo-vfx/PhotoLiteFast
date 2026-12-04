@@ -47,3 +47,46 @@ func BenchmarkCoreMultichannel(b *testing.B) {
 		}
 	}
 }
+
+func TestCoreBatchParity(t *testing.T) {
+	dir:=os.Getenv("PHOTO_EXR_EXTENDED_FIXTURES")
+	if dir=="" {t.Skip("extended fixtures not requested")}
+	for _,name:=range []string{"multi_PIZ","multi_DWAA","multi_DWAB","multi_ZIP","multi_tiled"} {
+		t.Run(name,func(t *testing.T){
+			p:=filepath.Join(dir,name+".exr")
+			layers:=[]string{"RGB","diffuse","depth.Z","reflection","specular"}
+			for _,limit:=range []int{384,32} {
+				out,e:=readEXRCoreBatch(p,limit,layers,nil)
+				if e!=nil {t.Fatal(e)}
+				for i,layer:=range layers {
+					want,e:=readEXRCoreMode(p,limit,0,0,layer,1,false)
+					if e!=nil {t.Fatal(e)}
+					got:=out[i]
+					if got.W!=want.W||got.H!=want.H||got.Layer!=want.Layer||got.ViewWindow!=want.ViewWindow||got.HasAlpha!=want.HasAlpha||!reflect.DeepEqual(got.Layers,want.Layers)||len(got.Data)!=len(want.Data){t.Fatal("metadata",layer)}
+					for j,v:=range want.Data {if math.Float32bits(v)!=math.Float32bits(got.Data[j]){t.Fatalf("%s sample %d: %g != %g",layer,j,v,got.Data[j])}}
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkCoreContactSheet(b *testing.B) {
+	dir:=os.Getenv("PHOTO_EXR_EXTENDED_FIXTURES")
+	if dir=="" {b.Skip("extended fixtures not requested")}
+	layers:=[]string{"RGB","diffuse","depth.Z","reflection","specular"}
+	for _,name:=range []string{"multi_PIZ","multi_DWAA","multi_DWAB","multi_ZIP","multi_tiled"} {
+		p:=filepath.Join(dir,name+".exr")
+		for _,batch:=range []bool{false,true} {
+			mode:="repeated";if batch {mode="batch"}
+			b.Run(name+"/"+mode,func(b *testing.B){
+				decode:=func(){
+					if batch {if _,e:=readEXRCoreBatch(p,384,layers,nil);e!=nil{b.Fatal(e)}} else {
+						for _,layer:=range layers {if _,e:=readEXRCore(p,384,0,0,layer);e!=nil{b.Fatal(e)}}
+					}
+				}
+				decode();b.ReportAllocs();b.ResetTimer()
+				for i:=0;i<b.N;i++ {decode()}
+			})
+		}
+	}
+}

@@ -144,6 +144,26 @@ func readEXRCore(path string, limit, mw, mh int, layer string, overscan ...bool)
 // workers=0 selects a bounded automatic count; workers=1/reuse=false is
 // the sequential reference path (with corrected pipeline cleanup).
 func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, reuse bool, overscan ...bool) (*linearImage, error) {
+	out, err := readEXRCoreBatchMode(path,limit,mw,mh,[]string{layer},workers,reuse,nil,overscan...)
+	if err != nil { return nil,err }
+	return out[0],nil
+}
+
+type corePartLayer struct {
+	part int
+	storage int32
+	name,label string
+	channels []exrChannel
+}
+
+func readEXRCoreBatch(path string, limit int, layers []string, done <-chan struct{}) ([]*linearImage,error) {
+	return readEXRCoreBatchMode(path,limit,0,0,layers,0,true,done)
+}
+
+// The context is opened once; requested layers are grouped by part.
+func readEXRCoreBatchMode(path string, limit,mw,mh int, layers []string, workers int, reuse bool, done <-chan struct{}, overscan ...bool) ([]*linearImage,error) {
+	if len(layers)==0 || len(layers)>12 {return nil,errors.New("invalid EXR batch size")}
+	if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
 	if e := loadCore(); e != nil {
 		return nil, e
 	}
@@ -163,14 +183,9 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 	if e = coreCall("get_count", ctx, cptr(&count)); e != nil || count < 1 || count > 256 {
 		return nil, errors.New("unsupported EXR part count")
 	}
-	type partLayer struct {
-		part        int
-		storage     int32
-		name, label string
-		channels    []exrChannel
-	}
-	var choices []partLayer
+	var choices []corePartLayer
 	for part := 0; part < int(count); part++ {
+		if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
 		var st int32
 		if coreCall("get_storage", ctx, uintptr(part), cptr(&st)) != nil || st > 1 {
 			continue
@@ -184,19 +199,37 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 			if count > 1 {
 				label = fmt.Sprintf("Part %d / %s", part+1, v)
 			}
-			choices = append(choices, partLayer{part, st, v, label, ch})
+			choices = append(choices, corePartLayer{part, st, v, label, ch})
 		}
 	}
 	if len(choices) == 0 {
 		return nil, errors.New("no flat EXR parts")
 	}
-	choice := choices[0]
-	for _, c := range choices {
-		if c.label == layer {
-			choice = c
-			break
-		}
+	selected:=make([]corePartLayer,len(layers))
+	for i,layer:=range layers {
+		selected[i]=choices[0]
+		for _,c:=range choices {if c.label==layer {selected[i]=c;break}}
+		if len(layers)>1 && selected[i].label!=layer {return nil,errors.New("unknown EXR layer")}
 	}
+	out:=make([]*linearImage,len(selected))
+	for i,choice:=range selected {
+		if out[i]!=nil {continue}
+		if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
+		var group []corePartLayer
+		var indexes []int
+		for j,c:=range selected {
+			if c.part==choice.part && out[j]==nil {group=append(group,c);indexes=append(indexes,j)}
+		}
+		batch,err:=readEXRCorePart(ctx,limit,mw,mh,choices,group,workers,reuse,done,overscan...)
+		if err!=nil {return nil,err}
+		for j,k:=range indexes {out[k]=batch[j]}
+	}
+	return out,nil
+}
+
+func readEXRCorePart(ctx uintptr,limit,mw,mh int,choices,selected []corePartLayer,workers int,reuse bool,done <-chan struct{},overscan ...bool) ([]*linearImage,error) {
+	choice:=selected[0]
+	var e error
 	part := uintptr(choice.part)
 	var box [4]int32
 	if e = coreCall("get_data_window", ctx, part, cptr(&box)); e != nil {
@@ -215,12 +248,19 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 	if e != nil {
 		return nil, e
 	}
-	_, sel, alpha := pickEXR(choice.channels, choice.name)
-	for _, c := range choice.channels {
-		if _, ok := sel[c.Name]; ok && (c.XS != 1 || c.YS != 1) {
-			return nil, errors.New("subsampled display channel unsupported")
+	selections:=make([]map[string]int,len(selected))
+	alphas:=make([]bool,len(selected))
+	planes:=make(map[string]int)
+	for i,c:=range selected {
+		_,selections[i],alphas[i]=pickEXR(c.channels,c.name)
+		for _,ch:=range c.channels {
+			if _,ok:=selections[i][ch.Name];ok {
+				if ch.XS!=1||ch.YS!=1 {return nil,errors.New("subsampled display channel unsupported")}
+				if _,exists:=planes[ch.Name];!exists {planes[ch.Name]=len(planes)}
+			}
 		}
 	}
+	sel:=selections[0]
 	var metadata colorMetadata
 	space := "ACEScg (assumed)"
 	var chrom [8]float32
@@ -247,10 +287,14 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 	if comp >= 0 && int(comp) < len(names) {
 		codec = names[comp]
 	}
-	l := &linearImage{W: w, H: h, OW: view.W, OH: view.H, DataWindow: data, DisplayWindow: display, ViewWindow: view, Data: make([]float32, w*h*4), Space: space, ColorSource: source, Codec: codec, Layer: choice.label, HasAlpha: alpha}
-	for _, v := range choices {
-		l.Layers = append(l.Layers, v.label)
+	if len(selected)>1 && int64(w)*int64(h)*16*int64(len(selected))>64<<20 {return nil,errors.New("EXR batch output exceeds memory budget")}
+	out:=make([]*linearImage,len(selected))
+	allLayers:=make([]string,0,len(choices))
+	for _,v:=range choices {allLayers=append(allLayers,v.label)}
+	for i,c:=range selected {
+		out[i]=&linearImage{W:w,H:h,OW:view.W,OH:view.H,DataWindow:data,DisplayWindow:display,ViewWindow:view,Data:make([]float32,w*h*4),Space:space,ColorSource:source,Codec:codec,Layer:c.label,Layers:allLayers,HasAlpha:alphas[i]}
 	}
+	l:=out[0]
 	// Map the preview to its source samples once. The ranges assigned to
 	// different chunks never overlap, even for negative window offsets.
 	type chunkTask struct {c coreChunk; ox,oy int}
@@ -272,6 +316,7 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 		var lines int32
 		if e=coreCall("get_scanlines_per_chunk",ctx,part,cptr(&lines));e!=nil||lines<=0{return nil,errors.New("invalid scanline count")}
 		for y:=0;y<oh;y+=int(lines) {
+			if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
 			var c coreChunk
 			if e=coreCall("read_scanline_chunk_info",ctx,part,n(int(box[1])+y),cptr(&c));e!=nil{return nil,e}
 			if int(c.X)!=data.X||int(c.Y)!=data.Y+y{return nil,errors.New("unexpected scanline coordinates")}
@@ -283,6 +328,7 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 		if int(nx)!=(ow-1)/int(tw)+1||int(ny)!=(oh-1)/int(th)+1{return nil,errors.New("unexpected EXR tile grid")}
 		for y:=0;y<int(ny);y++ {
 			for x:=0;x<int(nx);x++ {
+				if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
 				var c coreChunk
 				if e=coreCall("read_tile_chunk_info",ctx,part,uintptr(x),uintptr(y),0,0,cptr(&c));e!=nil{return nil,e}
 				ox,oy:=x*int(tw),y*int(th)
@@ -290,17 +336,22 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 			}
 		}
 	}
-	if len(tasks)==0{return l,nil}
+	if len(tasks)==0{return out,nil}
+	components:=4
+	if len(selected)>1 {components=len(planes)}
+	// Keep full-resolution staging local to a chunk, not to an AOV image.
+	staging:=maxPixels*int64(components)*4
+	if len(selected)>1 && (staging<=0||staging>96<<20) {return nil,errors.New("EXR batch chunk exceeds memory budget")}
 	if workers<=0 {
 		// Bound parallel temporary memory, including codec buffers. This is
 		// an estimate rather than a hard cap on library-internal allocations.
-		workers=coreWorkerCount(len(tasks),runtime.GOMAXPROCS(0),maxPixels,maxUnpacked)
+		workers=coreWorkerCount(len(tasks),runtime.GOMAXPROCS(0),(maxPixels*int64(components)+3)/4,maxUnpacked)
 	}
 	workers=max(1,min(workers,min(len(tasks),4)))
 	run:=func(start,end int)error {
 		// Stable pinned storage throughout the lifetime of this worker's C
 		// pipeline. No native pointer outlives the pinned Go allocations.
-		temp:=make([]float32,int(maxPixels)*4)
+		temp:=make([]float32,int(maxPixels)*components)
 		pipe:=new(corePipeline)
 		pipe.Size=unsafe.Sizeof(*pipe)
 		var pin runtime.Pinner
@@ -317,11 +368,15 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 		}
 		defer destroy()
 		for _,task:=range tasks[start:end] {
+			if exrBatchCancelled(done) {return errEXRBatchCancelled}
 			c:=task.c
 			cw,ch:=int(c.W),int(c.H)
-			buf:=temp[:cw*ch*4]
-			clear(buf)
-			for i:=3;i<len(buf);i+=4 {buf[i]=1}
+			var buf []float32
+			if len(selected)==1 {
+				buf=temp[:cw*ch*4]
+				clear(buf)
+				for i:=3;i<len(buf);i+=4 {buf[i]=1}
+			}
 			if initialized && reuse {
 				if e:=coreCall("decoding_update",ctx,part,cptr(&c),cptr(pipe));e!=nil{return e}
 			} else {
@@ -332,15 +387,43 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 			if pipe.Count<1||pipe.Count>1024||pipe.Channels==0{return errors.New("invalid decoder channels")}
 			channels:=unsafe.Slice((*coreChannel)(unsafe.Pointer(pipe.Channels)),int(pipe.Count))
 			gray:=false
-			for i:=range channels {
-				a:=&channels[i]
-				j,ok:=sel[cString(a.Name)]
-				if !ok {a.Output=0;continue}
-				if a.W!=c.W||a.H!=c.H||a.XS!=1||a.YS!=1{return errors.New("unsupported channel sampling")}
-				if j==4{j=0;gray=true}
-				a.UserBytes=4;a.UserKind=2
-				a.PixelStride=16;a.LineStride=int32(cw*16)
-				a.Output=cptr(&buf[j])
+			// One plane per unique requested source channel. Several AOVs
+			// may share a channel; each still receives its own RGBA preview.
+			type samplePlan struct { slots [4]int; gray bool }
+			var plans []samplePlan
+			if len(selected)==1 {
+				for i:=range channels {
+					a:=&channels[i]
+					j,ok:=sel[cString(a.Name)]
+					if !ok {a.Output=0;continue}
+					if a.W!=c.W||a.H!=c.H||a.XS!=1||a.YS!=1{return errors.New("unsupported channel sampling")}
+					if j==4{j=0;gray=true}
+					a.UserBytes=4;a.UserKind=2
+					a.PixelStride=16;a.LineStride=int32(cw*16)
+					a.Output=cptr(&buf[j])
+				}
+			} else {
+				plans=make([]samplePlan,len(selected))
+				for i:=range plans {plans[i].slots=[4]int{-1,-1,-1,-1}}
+				found:=0
+				for i:=range channels {
+					a:=&channels[i]
+					name:=cString(a.Name)
+					p,ok:=planes[name]
+					if !ok {a.Output=0;continue}
+					if a.W!=c.W||a.H!=c.H||a.XS!=1||a.YS!=1{return errors.New("unsupported channel sampling")}
+					found++
+					a.UserBytes=4;a.UserKind=2
+					a.PixelStride=4;a.LineStride=int32(cw*4)
+					a.Output=cptr(&temp[p*int(maxPixels)])
+					for j,selection:=range selections {
+						if component,ok:=selection[name];ok {
+							if component==4 {component=0;plans[j].gray=true}
+							plans[j].slots[component]=p
+						}
+					}
+				}
+				if found!=len(planes) {return errors.New("missing EXR batch channel")}
 			}
 			// Re-select routines when dimensions change, including edge tiles.
 			// The expensive native scratch allocations remain reusable.
@@ -353,8 +436,20 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 					dx,keepX:=sampleEXR(task.ox+x+data.X-view.X,view.W,w)
 					if !keepX{continue}
 					i:=(y*cw+x)*4;j:=(dy*w+dx)*4
-					copy(l.Data[j:j+4],buf[i:i+4])
-					if gray {l.Data[j+1],l.Data[j+2]=buf[i],buf[i]}
+					if len(selected)==1 {
+						copy(l.Data[j:j+4],buf[i:i+4])
+						if gray {l.Data[j+1],l.Data[j+2]=buf[i],buf[i]}
+					} else {
+						pixel:=y*cw+x
+						for k,plan:=range plans {
+							dst:=out[k].Data[j:j+4]
+							dst[3]=1
+							for component,plane:=range plan.slots {
+								if plane>=0 {dst[component]=temp[plane*int(maxPixels)+pixel]}
+							}
+							if plan.gray {dst[1],dst[2]=dst[0],dst[0]}
+						}
+					}
 				}
 			}
 			if !reuse {destroy()}
@@ -374,5 +469,6 @@ func readEXRCoreMode(path string, limit, mw, mh int, layer string, workers int, 
 		wg.Wait()
 		for _,err:=range errs {if err!=nil{return nil,err}}
 	}
-	return l,nil
+	if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
+	return out,nil
 }
