@@ -23,6 +23,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Dependencies failed" }
           python tests/create_png_fixtures.py
           if ($LASTEXITCODE -ne 0) { throw "Fixture generation failed" }
+      - name: Compare actual first GUI image with direct decode experiment
+        shell: pwsh
+        run: |
+          python scripts/instrument_png_gui.py
+          if ($LASTEXITCODE -ne 0) { throw "Instrumentation failed" }
+          python scripts/build_resources.py
+          if ($LASTEXITCODE -ne 0) { throw "Resources failed" }
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o png-gui-test.exe .
+          if ($LASTEXITCODE -ne 0) { throw "GUI build failed" }
+          python scripts/benchmark_png_gui_windows.py png-gui-test.exe
+          if ($LASTEXITCODE -ne 0) { throw "GUI benchmark failed" }
+          Get-Content png-gui-results.md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          git restore main.go
       - name: Benchmark native WIC, in-memory scaling and Go decoder
         shell: pwsh
         run: |
@@ -33,5 +46,7 @@ jobs:
         if: always()
         with:
           name: Large-PNG-results
-          path: png-results.*
+          path: |
+            png-results.*
+            png-gui-results.*
           if-no-files-found: warn
