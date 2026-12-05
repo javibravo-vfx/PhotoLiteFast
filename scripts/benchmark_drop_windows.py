@@ -93,12 +93,27 @@ def main():
         hdr = temp/"sample.hdr"
         hdr.write_bytes(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4 +X 4\n"+bytes([128,64,32,129])*16)
         images["hdr"] = hdr
+        # A 4K equirectangular HDRI in Radiance scanline RLE encoding.
+        panorama = temp/"panorama_4k.hdr"
+        width, height = 4096, 2048
+        scan = bytearray([2, 2, width >> 8, width & 255])
+        for value in (128, 64, 32, 129):
+            left = width
+            while left:
+                count = min(127, left)
+                scan.extend((128 + count, value))
+                left -= count
+        panorama.write_bytes(b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 2048 +X 4096\n"+bytes(scan)*height)
+        images["hdr_4k"] = panorama
         exr = Path(__file__).resolve().parents[1]/"tests/extended-fixtures/multi_ZIP.exr"
+        if not exr.is_file():
+            raise RuntimeError(f"EXR fixture missing: {exr}")
         images["exr"] = exr
         for label, image in images.items():
             for i in range(3):
                 times = run_drop(app, image, temp/f"{label}-{i}.json")
                 rows.append({"case":label,"trial":i,**times})
+                Path("drop-results.json").write_text(json.dumps(rows, indent=2), encoding="utf8")
     Path("drop-results.json").write_text(json.dumps(rows, indent=2), encoding="utf8")
     print("| Case | Drop to image (ms) | Loading observed |", flush=True)
     print("|---|---:|---:|", flush=True)

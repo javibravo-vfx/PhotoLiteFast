@@ -25,7 +25,7 @@ jobs:
       - name: Compile stable and candidate
         shell: pwsh
         run: |
-          python -m pip install "numpy==2.2.6" "Pillow==11.3.0"
+          python -m pip install "numpy==2.2.6" "Pillow==11.3.0" "OpenEXR==3.5.2"
           if ($LASTEXITCODE -ne 0) { throw "Dependencies failed" }
           git fetch --depth=1 origin refs/tags/v0.41.0
           if ($LASTEXITCODE -ne 0) { throw "Stable fetch failed" }
@@ -54,6 +54,8 @@ jobs:
       - name: Exercise drag and drop into running viewer
         shell: pwsh
         run: |
+          python tests/create_extended_fixtures.py
+          if ($LASTEXITCODE -ne 0) { throw "EXR fixture generation failed" }
           python scripts/benchmark_drop_windows.py --candidate PhotoLiteFast.exe
           if ($LASTEXITCODE -ne 0) { throw "Drop benchmark failed" }
       - uses: actions/upload-artifact@v4
