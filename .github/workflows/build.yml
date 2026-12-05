@@ -226,8 +226,11 @@ jobs:
           $env:PHOTO_EXR_EXTENDED_FIXTURES = (Resolve-Path tests/extended-fixtures).Path
           go test -c -o portable-extended/smoke-test.exe .
           if ($LASTEXITCODE -ne 0) { throw "Smoke test compilation failed" }
-          & ./portable-extended/smoke-test.exe '-test.v' '-test.run=TestPortableExtendedDecoder'
+          & ./portable-extended/smoke-test.exe '-test.v' '-test.run=Test(PortableExtendedDecoder|CoreParallelParity|CoreBatchParity|CoreBatchMultipart|EXRAOVCache)$'
           if ($LASTEXITCODE -ne 0) { throw "Extended decoder smoke test failed" }
+          & ./portable-extended/smoke-test.exe '-test.run=^$' '-test.bench=^BenchmarkCore(Multichannel|ContactSheet)$' '-test.benchtime=3x' '-test.count=1' '-test.benchmem' | Tee-Object -FilePath exr-benchmark.txt
+          if ($LASTEXITCODE -ne 0) { throw "EXR benchmark failed" }
+          Get-Content exr-benchmark.txt | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           Remove-Item portable-extended/smoke-test.exe
 
       - name: Create portable ZIP
@@ -245,6 +248,91 @@ jobs:
         with:
           name: PhotoLiteFast-Windows-x64-Portable
           path: PhotoLiteFast_*_Windows_x64_Portable.zip
+
+      - name: Generate EXR performance matrix
+        if: github.event_name == 'pull_request' && github.head_ref == 'perf/exr-multichannel'
+        shell: pwsh
+        run: |
+          python tests/create_perf_matrix.py
+          if ($LASTEXITCODE -ne 0) { throw "Matrix fixture generation failed" }
+
+      - name: Measure actual Windows startup against v0.40.0
+        if: github.event_name == 'pull_request' && github.head_ref == 'perf/exr-multichannel'
+        shell: pwsh
+        run: |
+          python -m pip install "Pillow==11.3.0"
+          if ($LASTEXITCODE -ne 0) { throw "Startup fixture dependency failed" }
+          git fetch --depth=1 origin refs/tags/v0.40.0
+          if ($LASTEXITCODE -ne 0) { throw "Stable tag fetch failed" }
+          if ((git rev-parse FETCH_HEAD).Trim() -ne "d66234c245a0cc6e00a38e6bf7dc845934fe4d40") { throw "Stable tag changed" }
+          $baseline = Join-Path $env:RUNNER_TEMP plf-startup-stable
+          git worktree add --detach $baseline FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Stable checkout failed" }
+          python scripts/instrument_startup_baseline.py $baseline
+          if ($LASTEXITCODE -ne 0) { throw "Stable instrumentation failed" }
+          Copy-Item startup_trace_windows.go $baseline
+          Push-Location $baseline
+          try {
+            python scripts/build_resources.py
+            if ($LASTEXITCODE -ne 0) { throw "Stable resource generation failed" }
+            go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast.exe .
+            if ($LASTEXITCODE -ne 0) { throw "Stable startup build failed" }
+          } finally { Pop-Location }
+          python scripts/benchmark_startup_windows.py --stable "$baseline/PhotoLiteFast.exe" --candidate PhotoLiteFast/PhotoLiteFast.exe --trials 4
+          if ($LASTEXITCODE -ne 0) { throw "Startup GUI benchmark failed" }
+          Get-Content startup-results.md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request' && github.head_ref == 'perf/exr-multichannel'
+        with:
+          name: Windows-startup-comparison
+          path: |
+            startup-results.json
+            startup-results.md
+          if-no-files-found: warn
+
+      - name: EXR decoder and stable comparison matrix
+        if: github.event_name == 'pull_request' && github.head_ref == 'perf/exr-multichannel'
+        shell: pwsh
+        run: |
+          $env:PHOTO_EXR_PERF_MATRIX = (Resolve-Path tests/perf-matrix).Path
+          go test -c -o PhotoLiteFast/matrix-test.exe .
+          if ($LASTEXITCODE -ne 0) { throw "Matrix test compilation failed" }
+          & ./PhotoLiteFast/matrix-test.exe '-test.v' '-test.run=^Test(DecoderMatrixParity|EXRAutoPolicyFallback)$'
+          if ($LASTEXITCODE -ne 0) { throw "Decoder matrix parity failed" }
+          & ./PhotoLiteFast/matrix-test.exe '-test.run=^$' '-test.bench=^Benchmark(EXRDecoderMatrix|EXRPageMatrix|EXROpenStableCompatible|SDROpenStableCompatible)$' '-test.benchtime=2x' '-test.count=1' '-test.benchmem' | Tee-Object -FilePath exr-matrix-candidate.txt
+          if ($LASTEXITCODE -ne 0) { throw "Candidate benchmark failed" }
+          Remove-Item PhotoLiteFast/matrix-test.exe
+          git fetch --depth=1 origin refs/tags/v0.40.0
+          if ($LASTEXITCODE -ne 0) { throw "Stable tag fetch failed" }
+          if ((git rev-parse FETCH_HEAD).Trim() -ne "d66234c245a0cc6e00a38e6bf7dc845934fe4d40") { throw "Stable tag changed" }
+          $stable = Join-Path $env:RUNNER_TEMP plf-stable
+          git worktree add --detach $stable FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Stable checkout failed" }
+          Copy-Item perf_matrix_windows_test.go $stable
+          Copy-Item PhotoLiteFast/*.dll $stable
+          $report = Join-Path (Get-Location) exr-matrix-stable.txt
+          Push-Location $stable
+          try {
+            go test -c -o stable-test.exe .
+            if ($LASTEXITCODE -ne 0) { throw "Stable test compilation failed" }
+            & ./stable-test.exe '-test.run=^$' '-test.bench=^Benchmark(EXROpenStableCompatible|SDROpenStableCompatible)$' '-test.benchtime=2x' '-test.count=1' '-test.benchmem' | Tee-Object -FilePath $report
+            if ($LASTEXITCODE -ne 0) { Write-Warning "Stable benchmark returned errors; compare only successful cases" }
+          } finally { Pop-Location }
+          Get-Content exr-matrix-candidate.txt | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Get-Content exr-matrix-stable.txt | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          # Baseline is diagnostic only; candidate checks above remain fatal.
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request' && github.head_ref == 'perf/exr-multichannel'
+        with:
+          name: EXR-performance-matrix
+          path: |
+            exr-matrix-candidate.txt
+            exr-matrix-stable.txt
+            exr-benchmark.txt
+          if-no-files-found: warn
 
       - name: Publish portable ZIP only
         if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'

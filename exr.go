@@ -316,6 +316,16 @@ func unpackEXR(src []byte, want, compression int) ([]byte, error) {
 	return out, nil
 }
 func readEXR(path string, limit, mw, mh int, layer string, overscan ...bool) (*linearImage, error) {
+	out, err := readEXRBatch(path, limit, mw, mh, []string{layer}, nil, overscan...)
+	if err != nil { return nil, err }
+	return out[0], nil
+}
+
+// Batch reads share the header, chunk table and decompression. Each output
+// owns only its sampled linear RGBA image; no full-sized AOV is retained.
+func readEXRBatch(path string, limit, mw, mh int, layers []string, done <-chan struct{}, overscan ...bool) ([]*linearImage, error) {
+	if len(layers) == 0 || len(layers) > 12 { return nil, errors.New("invalid EXR batch size") }
+	if exrBatchCancelled(done) { return nil, errEXRBatchCancelled }
 	f, e := os.Open(path)
 	if e != nil {
 		return nil, e
@@ -325,6 +335,14 @@ func readEXR(path string, limit, mw, mh int, layer string, overscan ...bool) (*l
 	if e != nil {
 		return nil, e
 	}
+	return readEXRBatchFrom(f,h,limit,mw,mh,layers,done,overscan...)
+}
+
+// The policy dispatcher can reuse this already-open handle and parsed header
+// rather than reopening the native decoder on fallback.
+func readEXRBatchFrom(f *os.File,h exrHeader,limit,mw,mh int,layers []string,done <-chan struct{},overscan ...bool) ([]*linearImage,error) {
+	if len(layers)==0||len(layers)>12 {return nil,errors.New("invalid EXR batch size")}
+	if exrBatchCancelled(done) {return nil,errEXRBatchCancelled}
 	block := 1
 	if h.Compression == 3 {
 		block = 16
@@ -340,21 +358,30 @@ func readEXR(path string, limit, mw, mh int, layer string, overscan ...bool) (*l
 	if e != nil {
 		return nil, e
 	}
-	layer, sel, alpha := pickEXR(h.Channels, layer)
-	l := &linearImage{W: w, H: ht, OW: view.W, OH: view.H, DataWindow: data, DisplayWindow: h.Display, ViewWindow: view, Data: make([]float32, w*ht*4), Space: h.Space, ColorSource: h.ColorSource, Codec: []string{"None", "RLE", "ZIPS", "ZIP"}[h.Compression], Layer: layer, Layers: exrLayers(h.Channels), HasAlpha: alpha}
-	// Undefined pixels are transparent black; only actual data receives default alpha.
-	for dy := 0; dy < ht; dy++ {
-		sy := view.Y + (dy*view.H+ht-1)/ht
-		if sy < data.Y || sy >= data.Y+data.H { continue }
-		for dx := 0; dx < w; dx++ {
-			sx := view.X + (dx*view.W+w-1)/w
-			if sx >= data.X && sx < data.X+data.W { l.Data[(dy*w+dx)*4+3] = 1 }
+	if len(layers)>1 && int64(w)*int64(ht)*16*int64(len(layers))>64<<20 { return nil, errors.New("EXR batch output exceeds memory budget") }
+	type binding struct { image *linearImage; component int }
+	selected := make(map[string][]binding)
+	out := make([]*linearImage, 0, len(layers))
+	allLayers := exrLayers(h.Channels)
+	for _, requested := range layers {
+		layer, sel, alpha := pickEXR(h.Channels, requested)
+		l := &linearImage{W: w, H: ht, OW: view.W, OH: view.H, DataWindow: data, DisplayWindow: h.Display, ViewWindow: view, Data: make([]float32, w*ht*4), Space: h.Space, ColorSource: h.ColorSource, Codec: []string{"None", "RLE", "ZIPS", "ZIP"}[h.Compression], Layer: layer, Layers: allLayers, HasAlpha: alpha}
+		for _, c := range h.Channels {
+			if k, ok := sel[c.Name]; ok {
+				if c.XS != 1 || c.YS != 1 { return nil, errors.New("subsampled display channel unsupported") }
+				selected[c.Name] = append(selected[c.Name], binding{l, k})
+			}
 		}
-	}
-	for _, c := range h.Channels {
-		if _, ok := sel[c.Name]; ok && (c.XS != 1 || c.YS != 1) {
-			return nil, errors.New("subsampled display channel unsupported")
+		// Outside the Data Window pixels remain transparent black.
+		for dy := 0; dy < ht; dy++ {
+			sy := view.Y + (dy*view.H+ht-1)/ht
+			if sy < data.Y || sy >= data.Y+data.H { continue }
+			for dx := 0; dx < w; dx++ {
+				sx := view.X + (dx*view.W+w-1)/w
+				if sx >= data.X && sx < data.X+data.W { l.Data[(dy*w+dx)*4+3] = 1 }
+			}
 		}
+		out = append(out, l)
 	}
 	nblocks := (h.H + block - 1) / block
 	if nblocks > 200000 {
@@ -372,6 +399,7 @@ func readEXR(path string, limit, mw, mh int, layer string, overscan ...bool) (*l
 	chunks := make([]chunk, 0, nblocks)
 	var bh [8]byte
 	for bi := 0; bi < nblocks; bi++ {
+		if exrBatchCancelled(done) { return nil, errEXRBatchCancelled }
 		off := int64(le.Uint64(table[bi*8:]))
 		if off < h.Offset+int64(len(table)) {
 			return nil, errors.New("invalid EXR offset")
@@ -405,6 +433,7 @@ func readEXR(path string, limit, mw, mh int, layer string, overscan ...bool) (*l
 	errs := make([]error, nblocks)
 	parallelRange(nblocks, h.W*h.H, func(start, end int) {
 		for bi := start; bi < end; bi++ {
+			if exrBatchCancelled(done) { return }
 			c := chunks[bi]
 			off, y, rows, want, size := c.off, c.y, c.rows, c.want, c.size
 			// Skip chunks not sampled by the preview.
@@ -434,7 +463,7 @@ func readEXR(path string, limit, mw, mh int, layer string, overscan ...bool) (*l
 					}
 					nb := exrBytes(c)
 					n := countSamples(h.X, h.W, c.XS)
-					if k, ok := sel[c.Name]; ok && keep {
+					if bindings := selected[c.Name]; len(bindings) != 0 && keep {
 						for dx := 0; dx < w; dx++ {
 							sx := xs[dx]
 							if sx < 0 || sx >= h.W { continue }
@@ -448,10 +477,13 @@ func readEXR(path string, limit, mw, mh int, layer string, overscan ...bool) (*l
 								v = float32(le.Uint32(data[at:]))
 							}
 							idx := (dy*w + dx) * 4
-							if k == 4 {
-								l.Data[idx], l.Data[idx+1], l.Data[idx+2] = v, v, v
-							} else {
-								l.Data[idx+k] = v
+							for _, b := range bindings {
+								d := b.image.Data
+								if b.component == 4 {
+									d[idx], d[idx+1], d[idx+2] = v, v, v
+								} else {
+									d[idx+b.component] = v
+								}
 							}
 						}
 					}
@@ -460,10 +492,21 @@ func readEXR(path string, limit, mw, mh int, layer string, overscan ...bool) (*l
 			}
 		}
 	})
+	if exrBatchCancelled(done) { return nil, errEXRBatchCancelled }
 	for _, err := range errs {
-		if err != nil {
-			return nil, err
-		}
+		if err != nil { return nil, err }
 	}
-	return l, nil
+	return out, nil
+}
+
+var errEXRBatchCancelled = errors.New("EXR batch cancelled")
+
+func exrBatchCancelled(done <-chan struct{}) bool {
+	if done == nil { return false }
+	select {
+	case <-done:
+		return true
+	default:
+		return false
+	}
 }

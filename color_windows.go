@@ -191,6 +191,12 @@ func linearPixels(q request, l *linearImage) *pixels {
 	}
 	return &pixels{w: l.W, h: l.H, origW: l.OW, origH: l.OH, data: displayLinear(l, q.look), fileSize: size, info: st, linear: l}
 }
+// Tone mapping uses the already observed metadata, not a fresh stat on a NAS.
+func linearPixelsCached(q request,p *pixels) *pixels {
+	l:=p.linear
+	return &pixels{w:l.W,h:l.H,origW:l.OW,origH:l.OH,data:displayLinear(l,q.look),fileSize:p.fileSize,info:p.info,linear:l}
+}
+
 func decodeColor(q request, limit, maxW, maxH int) *pixels {
 	if q.full {
 		limit = 0
@@ -198,10 +204,7 @@ func decodeColor(q request, limit, maxW, maxH int) *pixels {
 	var l *linearImage
 	var e error
 	if strings.HasSuffix(strings.ToLower(q.path), ".exr") {
-		l, e = readEXR(q.path, limit, maxW, maxH, q.look.Layer, q.overscan)
-		if e != nil {
-			l, e = readEXRCore(q.path, limit, maxW, maxH, q.look.Layer, q.overscan)
-		}
+		l,e=readEXRAuto(q.path,limit,maxW,maxH,q.look.Layer,q.overscan)
 	} else {
 		l, e = readHDR(q.path, limit, maxW, maxH)
 	}
@@ -406,13 +409,62 @@ func pBytes(p *pixels) int64 {
 	}
 	return n
 }
-func cachedLinear(q request) *linearImage {
-	for k, p := range cache {
-		if k.path == q.path && k.full == q.full && p.linear != nil && k.look.Layer == q.look.Layer && k.overscan == q.overscan && k.panorama == q.panorama {
-			return p.linear
+// Account for unique backing arrays, including linear buffers shared by
+// different looks. The active image may exceed the soft budget by itself.
+func cacheMemory(entries map[request]*pixels) int64 {
+	var total int64
+	seenBytes:=make(map[*byte]bool)
+	seenFloat:=make(map[*float32]bool)
+	for _,p:=range entries {
+		if p==nil {continue}
+		for _,b:=range [][]byte{p.data,p.source} {
+			if cap(b)>0 {
+				key:=&b[:1][0]
+				if !seenBytes[key] {seenBytes[key]=true;total+=int64(cap(b))}
+			}
+		}
+		if p.linear!=nil && cap(p.linear.Data)>0 {
+			d:=p.linear.Data
+			key:=&d[:1][0]
+			if !seenFloat[key] {seenFloat[key]=true;total+=int64(cap(d))*4}
 		}
 	}
-	return nil
+	return total
+}
+
+func sameAOVSource(k,q request,p *pixels) bool {
+	if p==nil||p.linear==nil||k.path!=q.path||k.full!=q.full||k.overscan!=q.overscan||k.panorama!=q.panorama {return false}
+	if k.look.Layer==q.look.Layer {return true}
+	if !isEXR(q.path) {return false}
+	if q.look.Layer!="" {return p.linear.Layer==q.look.Layer}
+	return len(p.linear.Layers)>0&&p.linear.Layer==p.linear.Layers[0]
+}
+func cachedLinear(q request) (request,*pixels) {
+	var key request
+	var best *pixels
+	var age uint64
+	for k,p:=range cache {
+		if sameAOVSource(k,q,p)&&(best==nil||touched[k]>=age) {key,best,age=k,p,touched[k]}
+	}
+	if best!=nil&&q.path==current {touch(key)}
+	return key,best
+}
+
+// Invalidates when a new revision is observed through existing metadata
+// reads (explicit open, folder enumeration, or decode). No polling, stat
+// on a cached AOV, or SameFile call that could open a network file.
+func invalidateEXRRevision(path string,info os.FileInfo) bool {
+	if info==nil||!isEXR(path) {return false}
+	changed:=false
+	for k,p:=range cache {
+		if strings.EqualFold(k.path,path)&&p!=nil&&p.info!=nil&&(p.info.Size()!=info.Size()||!p.info.ModTime().Equal(info.ModTime())) {changed=true;break}
+	}
+	if !changed {return false}
+	for k:=range cache {if strings.EqualFold(k.path,path){remove(k)}}
+	for k:=range bad {if strings.EqualFold(k.path,path){delete(bad,k)}}
+	for k:=range jobs {if strings.EqualFold(k.path,path){discardedJobs[k]=true}}
+	if strings.EqualFold(path,current) {clearTiles();inspectSample=pixelReadout{}}
+	return true
 }
 func oldPreview(path string) (request, *pixels) {
 	var q request
@@ -431,10 +483,7 @@ func canPrefetch(path string, p *pixels) bool {
 	if !isHDR(path) && p.linear == nil {
 		return true
 	}
-	var total int64
-	for _, v := range cache {
-		total += pBytes(v)
-	}
+	total:=cacheMemory(cache)
 	estimate := int64(min(previewLimit, 2560)) * int64(min(previewLimit, 2560)) * 20
 	if p.linear != nil {
 		estimate = pBytes(p)

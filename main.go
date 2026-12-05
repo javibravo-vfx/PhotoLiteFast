@@ -471,6 +471,7 @@ type result struct {
 	req          request
 	p            *pixels
 	paths        []string
+	exrInfo      map[string]os.FileInfo
 	folder       bool
 	epoch        int
 	copy         bool
@@ -616,10 +617,29 @@ func decodeWIC(q request, limit, maxW, maxH int) *pixels {
 	return &pixels{w: w, h: h, origW: int(ow), origH: int(oh), data: data, fileSize: fileSize, info: st}
 }
 func launch(q request) {
-	if q.path == "" || pendingDeletes[docKey(q.path)] || jobs[q] || cache[q] != nil || bad[q] || len(jobs) >= 2 {
+	if q.path == "" || pendingDeletes[docKey(q.path)] || bad[q] {return}
+	if cache[q]!=nil {
+		if q.path==current {touch(q)}
 		return
 	}
-	linear := cachedLinear(q)
+	if jobs[q] || len(jobs)>=2 {return}
+	sourceKey, linear := cachedLinear(q)
+	if linear!=nil && isEXR(q.path) {
+		// Selecting the explicit name of the default AOV (e.g. RGB)
+		// should not rerender or upload the same pixels.
+		oldLook,newLook:=sourceKey.look,q.look
+		oldLook.Layer="";newLook.Layer=""
+		if oldLook==newLook {
+			cache[q]=linear
+			if t:=textures[sourceKey];t!=0 {
+				textures[q]=t;gpuBytes[q]=gpuBytes[sourceKey]
+				delete(textures,sourceKey);delete(gpuBytes,sourceKey)
+			}
+			delete(cache,sourceKey);delete(touched,sourceKey)
+			touch(q)
+			return
+		}
+	}
 	var sdr *pixels
 	if !isHDR(q.path) {
 		sdr = cachedSDR(q)
@@ -641,7 +661,7 @@ func launch(q request) {
 	go func() {
 		var p *pixels
 		if linear != nil {
-			p = linearPixels(q, linear)
+			if isEXR(q.path) {p=linearPixelsCached(q,linear)} else {p=linearPixels(q,linear.linear)}
 		} else if sdr != nil {
 			p = sdrPixels(q, sdr)
 		} else {
@@ -661,11 +681,7 @@ func dropTexture(q request) {
 }
 func remove(q request) { dropTexture(q); delete(cache, q); delete(touched, q) }
 func trimCache() {
-	var total int64
-	for _, p := range cache {
-		total += pBytes(p)
-	}
-	for total > ramBudget || len(cache) > 15 {
+	for cacheMemory(cache) > ramBudget || len(cache) > 15 {
 		var oldest request
 		age := ^uint64(0)
 		for q := range cache {
@@ -680,7 +696,6 @@ func trimCache() {
 		if oldest.path == "" {
 			break
 		}
-		total -= pBytes(cache[oldest])
 		remove(oldest)
 	}
 }
@@ -765,6 +780,7 @@ func handleResults() {
 			}
 			if r.folder {
 				if r.epoch == epoch {
+					for path,info:=range r.exrInfo {invalidateEXRRevision(path,info)}
 					folderScanPending = false
 					files = filterDeletedPaths(r.paths, scanExcluded, pendingDeletes)
 					scanExcluded = map[string]bool{}
@@ -798,14 +814,16 @@ func handleResults() {
 			if r.p == nil {
 				bad[r.req] = true
 			} else {
+				if isEXR(r.req.path) {invalidateEXRRevision(r.req.path,r.p.info)}
 				cache[r.req] = r.p
 				touch(r.req)
 			}
 			if r.req.path == current && r.req == req(current, r.req.full) && r.p != nil {
 				displayed = current
+				startupMark("first_decode_ready")
 				if isHDR(current) {
 					for k := range cache {
-						if k.path == current && k.full == r.req.full && k != r.req && k.look.Layer == r.req.look.Layer && k.overscan == r.req.overscan && k.panorama == r.req.panorama {
+						if k.path == current && k.full == r.req.full && k != r.req && (k.look.Layer == r.req.look.Layer || (isEXR(current) && cache[k].linear!=nil && cache[k].linear==r.p.linear)) && k.overscan == r.req.overscan && k.panorama == r.req.panorama {
 							remove(k)
 						}
 					}
@@ -824,7 +842,8 @@ func openPath(path string) {
 	if a, e := filepath.Abs(path); e == nil {
 		path = a
 	}
-	if fi, e := os.Stat(path); e == nil && fi.IsDir() {
+	fi, statErr := os.Stat(path)
+	if statErr == nil && fi.IsDir() {
 		entries, _ := os.ReadDir(path)
 		names := []string{}
 		for _, f := range entries {
@@ -837,8 +856,12 @@ func openPath(path string) {
 			return
 		}
 		path = filepath.Join(path, names[0])
+		fi=nil // metadata belongs to the directory, not the selected file
 	}
+	changed:=false
+	if isEXR(path)&&statErr==nil&&fi!=nil {changed=invalidateEXRRevision(path,fi)}
 	if pendingDeletes[docKey(path)] || current != "" && strings.EqualFold(current, path) {
+		if changed {schedule();redraw()}
 		return
 	}
 	if current == "" || !strings.EqualFold(folderDir, filepath.Dir(path)) {
@@ -855,16 +878,25 @@ func openPath(path string) {
 		files = []string{path}
 		index = 0
 		dir := filepath.Dir(path)
+		// Directory entries on Windows already contain size and timestamp;
+		// Info() returns those fields without another network file lookup.
+		watch:=make(map[string]bool)
+		for q:=range cache {if isEXR(q.path)&&strings.EqualFold(filepath.Dir(q.path),dir){watch[docKey(q.path)]=true}}
 		go func() {
 			entries, _ := os.ReadDir(dir)
 			a := []string{}
+			observed:=make(map[string]os.FileInfo)
 			for _, f := range entries {
 				if !f.IsDir() && (ext[strings.ToLower(filepath.Ext(f.Name()))] || strings.EqualFold(f.Name(), filepath.Base(path))) {
-					a = append(a, filepath.Join(dir, f.Name()))
+					p:=filepath.Join(dir,f.Name())
+					a=append(a,p)
+					if watch[docKey(p)] {
+						if info,err:=f.Info();err==nil {observed[p]=info}
+					}
 				}
 			}
 			sort.Slice(a, func(i, j int) bool { return natural(filepath.Base(a[i]), filepath.Base(a[j])) })
-			results <- result{folder: true, paths: a, epoch: e}
+			results <- result{folder: true, paths: a, exrInfo:observed, epoch: e}
 			call(user, "PostMessageW", h, doneMsg, 0, 0)
 		}()
 	}
@@ -1026,7 +1058,7 @@ func upload(q request, p *pixels) uintptr {
 		var oldest request
 		age := ^uint64(0)
 		for k := range textures {
-			if k.path == current && k.full == false {
+			if k.path == current && !k.full && k==req(current,false) {
 				continue
 			}
 			if touched[k] < age {
@@ -1155,10 +1187,10 @@ func visible() (request, *pixels) {
 	return q, p
 }
 func renderGPU() bool {
-	if !ensureTarget() {
-		return false
-	}
 	q, p := visible()
+	// Empty and loading states have always used the same GDI fallback.
+	// Avoid loading Direct2D and creating a GPU target just to clear it.
+	if p==nil || !ensureTarget() {return false}
 	drew := false
 	fullFailed := false
 	com(target, 48)
@@ -1214,7 +1246,7 @@ type bitmapInfo struct {
 	ClrUsed, ClrImportant  uint32
 }
 
-func renderCPU(dc uintptr) {
+func renderCPU(dc uintptr) bool {
 	fill(dc, R(0, 0, cw, ch), bg)
 	q, p := visible()
 	if p == nil {
@@ -1233,7 +1265,7 @@ func renderCPU(dc uintptr) {
 		}
 		text(dc, R(0, ch/2-S(42), cw, S(36)), msg, fg, titleFont, 1)
 		text(dc, R(0, ch/2, cw, S(30)), sub, muted, font, 1)
-		return
+		return false
 	}
 	if q == req(current, false) && wantFull(p) {
 		if f := cache[req(current, true)]; f != nil {
@@ -1250,7 +1282,7 @@ func renderCPU(dc uintptr) {
 	}
 	bi := bitmapInfo{Size: 40, Width: int32(p.w), Height: -int32(p.h), Planes: 1, BitCount: 32}
 	call(gdi, "SetStretchBltMode", dc, 4)
-	call(gdi, "StretchDIBits", dc, n(int(d.L)), n(int(d.T)), n(int(d.R-d.L)), n(int(d.B-d.T)), 0, 0, n(p.w), n(p.h), uintptr(unsafe.Pointer(&p.data[0])), ptr(&bi), 0, 0x00cc0020)
+	blit:=call(gdi, "StretchDIBits", dc, n(int(d.L)), n(int(d.T)), n(int(d.R-d.L)), n(int(d.B-d.T)), 0, 0, n(p.w), n(p.h), uintptr(unsafe.Pointer(&p.data[0])), ptr(&bi), 0, 0x00cc0020)
 	runtime.KeepAlive(p)
 	if q.path == current && q.overscan { drawEXRFrameCPU(dc, p, d) }
 	if q.path == current && !q.overscan && annotationsVisible() {
@@ -1261,6 +1293,7 @@ func renderCPU(dc uintptr) {
 		}
 	}
 	if q.path == current && !q.overscan { drawCropCPU(dc,p,d) }
+	return int32(blit)!=0 && int32(blit)!=-1
 }
 
 func resizeCanvas() {
@@ -1807,11 +1840,21 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 	case 0x0f:
 		var ps paintStruct
 		dc := call(user, "BeginPaint", h, ptr(&ps))
+		drawn:=false
 		if !panoramaActive() {
 			paintStartupBackground(h, dc, startupCanvasBrush)
-			if !renderGPU() {renderCPU(dc)}
+			drawn=renderGPU()
+			if !drawn {drawn=renderCPU(dc)}
 		}
 		call(user, "EndPaint", h, ptr(&ps))
+		// The regular paint path does not inspect the cache a second time.
+		if drawn&&startupTracePath!=""&&!startupTraceFlushed {
+			q,p:=visible()
+			if p!=nil&&q.path==current {
+				startupMark("first_image_drawn")
+				startupFlush()
+			}
+		}
 		return 0
 	case 0x100:
 		key(w, l)
@@ -2193,6 +2236,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		call(user, "DestroyWindow", h)
 		return 0
 	case 2:
+		startupFlush()
 		shutting = true
 		closeContact()
 		closePanorama()
@@ -2224,11 +2268,15 @@ func main() {
 		cleanupStage=os.Args[2]
 		os.Args=append(os.Args[:1],os.Args[3:]...)
 	}
+	startStartupTrace()
+	startupMark("main")
 	startIcons()
+	startupMark("icons")
 	defer stopIcons()
 	if !failed(call(ole, "CoInitializeEx", 0, 2)) {
 		defer call(ole, "CoUninitialize")
 	}
+	startupMark("com")
 	if p := user.NewProc("SetProcessDpiAwarenessContext"); p.Find() == nil {
 		p.Call(n(-4))
 	}
@@ -2241,6 +2289,7 @@ func main() {
 	previewLimit = max(2560, min(4096, max(int(call(user, "GetSystemMetrics", 78)), int(call(user, "GetSystemMetrics", 79)))))
 	startupChromeBrush = call(gdi, "CreateSolidBrush", rgb(27, 27, 29))
 	startupCanvasBrush = call(gdi, "CreateSolidBrush", rgb(19, 19, 19))
+	startupMark("fonts_and_brushes")
 	register := func(name string, proc uintptr, style uint32, background uintptr) bool {
 		wc := wndClass{Style: style, Background: background, Proc: proc, Instance: instance, Cursor: call(user, "LoadCursorW", 0, 32512), Icon: call(user, "LoadIconW", instance, 1), ClassName: u(name)}
 		wc.Size = uint32(unsafe.Sizeof(wc))
@@ -2253,6 +2302,7 @@ func main() {
 	if !register("FotosFastMain", syscall.NewCallback(wndProc), 11, startupChromeBrush) || !register("FotosFastCanvas", syscall.NewCallback(canvasProc), 11, startupCanvasBrush) || !register("FotosReviewPanel", syscall.NewCallback(reviewPanelProc), 3, 0) {
 		return
 	}
+	startupMark("classes")
 	hwnd = call(user, "CreateWindowExW", 0, u("FotosFastMain"), u("Photo Lite Fast"), 0x02cf0000, n(-2147483648), n(-2147483648), n(S(1120)), n(S(740)), 0, 0, instance, 0)
 	if hwnd == 0 {
 		return
@@ -2264,21 +2314,28 @@ func main() {
 	if canvas == 0 {
 		return
 	}
-	initReviewPanels()
+	startupMark("native_windows")
+	// Panels are created on first use, not while the empty viewer starts.
+	startupMark("review_panels")
 	call(shell, "DragAcceptFiles", hwnd, 1)
 	call(shell, "DragAcceptFiles", canvas, 1)
 	resizeCanvas()
 	show := restoreInitialWindow(hwnd)
+	startupMark("restored_window")
 	call(user, "ShowWindow", hwnd, n(show))
 	// Paint the initial invalid regions immediately; do not wait for image I/O.
 	call(user, "RedrawWindow", hwnd, 0, 0, 0x80|0x100) // ALLCHILDREN | UPDATENOW
 	startupPainting = false
+	startupMark("initial_window_painted")
+	if len(os.Args)==1 {startupFlush()}
 	requestTitleLabel()
 	windowStateReady = true
 	queueWindowState(hwnd)
 	call(user, "SetFocus", canvas)
 	if len(os.Args) > 1 {
+		startupMark("initial_open_begin")
 		openPath(os.Args[1])
+		startupMark("initial_open_dispatched")
 	}
 	call(user,"SetTimer",hwnd,updateTimer,15000,0)
 	if cleanupStage!="" {go cleanupUpdateHelper(cleanupStage)}
