@@ -1568,7 +1568,7 @@ func contextMenu(l uintptr) {
 		if canOpenPanorama() {
 			label:="View HDRI 360°"
 			fl:=uintptr(0)
-			if panoramaActive() {label="Return to 2D view (Esc)";fl=8}
+			if panoramaActive() {label="Return to 2D view";fl=8}
 			call(user,"AppendMenuW",menu,fl,17,u(label))
 		}
 	}
@@ -1726,6 +1726,12 @@ func action(a string) {
 	}
 }
 func key(v, l uintptr) {
+	// Escape closes through the same guarded path as the title-bar X.
+	// Ignore autorepeat so cancelling a save prompt cannot reopen it.
+	if v == 0x1b {
+		if l&(1<<30) == 0 {call(user,"PostMessageW",hwnd,0x10,0,0)}
+		return
+	}
 	if contactKey(v,l) {return}
 	if panoramaKey(v,l) {return}
 	if v == 0x2e && !reviewMode {
@@ -1767,12 +1773,6 @@ func key(v, l uintptr) {
 		}
 	case 0x7a:
 		toggleFull()
-	case 0x1b:
-		if fullscreen {
-			toggleFull()
-		} else {
-			resetZoom()
-		}
 	case 0x6b, 0xbb:
 		action("plus")
 	case 0x6d, 0xbd:
@@ -2377,6 +2377,9 @@ func main() {
 	if cleanupStage!="" {go cleanupUpdateHelper(cleanupStage)}
 	var m msg
 	for int32(call(user, "GetMessageW", ptr(&m), 0, 0, 0)) > 0 {
+		// Child controls (including inline text) share the main Escape shortcut.
+		// Native modal dialogs retain their own Escape-to-cancel behavior.
+		if m.Message == 0x100 && m.W == 0x1b {key(m.W,m.L);continue}
 		call(user, "TranslateMessage", ptr(&m))
 		call(user, "DispatchMessageW", ptr(&m))
 	}

@@ -68,6 +68,16 @@ def run_drop(app, image, trace):
         if "drop_loading_drawn" in times and times["drop_loading_drawn"] < 95:
             raise RuntimeError(f"loading painted too early: {events}")
         print(image.name, times, flush=True)
+        canvas = u.FindWindowExW(hwnd, None, "FotosFastCanvas", None)
+        if not canvas:
+            raise RuntimeError("canvas missing")
+        if image.name == "panorama_4k.hdr":
+            u.PostMessageW(canvas, 0x100, 0x7a, 0) # fullscreen
+        if not u.PostMessageW(canvas, 0x100, 0x1b, 0):
+            raise RuntimeError("could not send Escape")
+        if proc.wait(timeout=5) != 0:
+            raise RuntimeError("Escape did not close cleanly")
+        print("Escape close: pass", flush=True)
         return times
     finally:
         hwnd = main_window(proc.pid)

@@ -1,14 +1,8 @@
-V0.41.1-beta.2 — SMOOTHER DRAG AND DROP
-- Start PNG/JPEG decoding before folder work when dropping onto the empty viewer.
-- Prepare the graphics target while the foreground decode runs.
-- Delay the loading label by up to 100 ms for empty-viewer drops in all formats, without waiting for disk I/O on the UI thread beyond the existing path resolution.
-- Preserve native HDR/EXR color and decoding, image quality, navigation and the previous direct-opening improvements.
-
-V0.41.1-beta.1 — FASTER DIRECT PNG/JPEG OPENING
-- Start decoding a command-line PNG or JPEG while the native window initializes.
-- Avoid a redundant synchronous metadata lookup before initial image display.
-- Briefly allow the initial decode to finish before showing the window, with a strict timeout for slow sources.
-- Preserve existing WIC scaling, EXR/HDR, navigation and portable settings.
+V0.41.1 — FASTER IMAGE OPENING AND ESC TO CLOSE
+- Start PNG/JPEG decoding while the native window initializes or when dropped onto the empty viewer, avoiding redundant synchronous path checks.
+- Prepare the graphics target in parallel with decoding and avoid flashing the loading label for quick drops across image formats.
+- Press Esc to close the application in 2D, fullscreen, 360°, contact sheet or Review, using the normal close and unsaved-review safeguards. Use the respective view controls to return to 2D.
+- Preserve native HDR/EXR decoding and color, multichannel performance, image quality and keyboard navigation.
 
 V0.41.0 — FASTER EXR MULTICHANNEL AND STARTUP
 - Faster EXR decoding with bounded parallel OpenEXRCore chunk processing and reusable decoder pipelines.
