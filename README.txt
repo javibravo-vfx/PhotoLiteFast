@@ -1,3 +1,9 @@
+V0.41.1-beta.1 — FASTER DIRECT PNG/JPEG OPENING
+- Start decoding a command-line PNG or JPEG while the native window initializes.
+- Avoid a redundant synchronous metadata lookup before initial image display.
+- Briefly allow the initial decode to finish before showing the window, with a strict timeout for slow sources.
+- Preserve existing WIC scaling, EXR/HDR, navigation and portable settings.
+
 V0.41.0 — FASTER EXR MULTICHANNEL AND STARTUP
 - Faster EXR decoding with bounded parallel OpenEXRCore chunk processing and reusable decoder pipelines.
 - Automatically select the decoder for large multichannel EXRs, retaining the native fallback.

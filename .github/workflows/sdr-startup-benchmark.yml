@@ -1,0 +1,59 @@
+name: SDR direct opening performance comparison
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    if: github.head_ref == 'perf/png-viewer'
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run initial SDR policy tests
+        shell: pwsh
+        run: |
+          go test -run '^TestInitialSDR' -count=1 -v .
+          if ($LASTEXITCODE -ne 0) { throw "Initial SDR tests failed" }
+      - name: Compile stable and candidate
+        shell: pwsh
+        run: |
+          python -m pip install "numpy==2.2.6" "Pillow==11.3.0"
+          if ($LASTEXITCODE -ne 0) { throw "Dependencies failed" }
+          git fetch --depth=1 origin refs/tags/v0.41.0
+          if ($LASTEXITCODE -ne 0) { throw "Stable fetch failed" }
+          if ((git rev-parse FETCH_HEAD).Trim() -ne "1c13ed27fb5e983252efdeffefaec1d8d51026d6") { throw "Stable tag changed" }
+          $base = Join-Path $env:RUNNER_TEMP sdr-stable
+          git worktree add --detach $base FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Stable checkout failed" }
+          Push-Location $base
+          try {
+            python scripts/build_resources.py
+            if ($LASTEXITCODE -ne 0) { throw "Stable resources failed" }
+            go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast.exe .
+            if ($LASTEXITCODE -ne 0) { throw "Stable build failed" }
+          } finally { Pop-Location }
+          python scripts/build_resources.py
+          if ($LASTEXITCODE -ne 0) { throw "Candidate resources failed" }
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast.exe .
+          if ($LASTEXITCODE -ne 0) { throw "Candidate build failed" }
+      - name: Measure opening fresh Windows processes
+        shell: pwsh
+        run: |
+          $base = Join-Path $env:RUNNER_TEMP sdr-stable
+          python scripts/benchmark_sdr_startup_windows.py --stable "$base/PhotoLiteFast.exe" --candidate PhotoLiteFast.exe
+          if ($LASTEXITCODE -ne 0) { throw "GUI benchmark failed" }
+          Get-Content sdr-startup-results.md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SDR-direct-opening-comparison
+          path: sdr-startup-results.*
+          if-no-files-found: warn

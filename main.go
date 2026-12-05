@@ -480,6 +480,7 @@ type result struct {
 	reviewStatus string
 	notes        *notesResult
 	deletion     *deleteResult
+	startupDirectory bool
 }
 
 var results = make(chan result, 16)
@@ -730,7 +731,9 @@ func schedule() {
 	}
 	q := req(current, false)
 	launch(q)
-	if panoramaActive() { return }
+	// Initial command-line decode owns the foreground. Defer neighbour and
+	// original-resolution work until after the first window paint.
+	if startupPainting || panoramaActive() { return }
 	p := currentPixels()
 	if p != nil && wantFull(p) {
 		launch(req(current, true))
@@ -811,6 +814,11 @@ func handleResults() {
 				delete(discardedJobs, r.req)
 				continue
 			}
+			if r.startupDirectory {
+				// A directory may have an image extension. Preserve the normal folder-open behavior.
+				if strings.EqualFold(current,r.req.path) {openPath(r.req.path)}
+				continue
+			}
 			if r.p == nil {
 				bad[r.req] = true
 			} else {
@@ -858,6 +866,10 @@ func openPath(path string) {
 		path = filepath.Join(path, names[0])
 		fi=nil // metadata belongs to the directory, not the selected file
 	}
+	openResolvedPath(path,fi,statErr)
+}
+
+func openResolvedPath(path string,fi os.FileInfo,statErr error) {
 	changed:=false
 	if isEXR(path)&&statErr==nil&&fi!=nil {changed=invalidateEXRRevision(path,fi)}
 	if pendingDeletes[docKey(path)] || current != "" && strings.EqualFold(current, path) {
@@ -1848,11 +1860,11 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		}
 		call(user, "EndPaint", h, ptr(&ps))
 		// The regular paint path does not inspect the cache a second time.
-		if drawn&&startupTracePath!=""&&!startupTraceFlushed {
+		if drawn&&startupTracePath!=""&&!startupTraceFlushed && call(user,"IsWindowVisible",hwnd)!=0 {
 			q,p:=visible()
 			if p!=nil&&q.path==current {
 				startupMark("first_image_drawn")
-				startupFlush()
+				if !startupPainting {startupFlush()}
 			}
 		}
 		return 0
@@ -2285,8 +2297,10 @@ func main() {
 	if dpi < 96 {
 		dpi = 96
 	}
-	fonts()
 	previewLimit = max(2560, min(4096, max(int(call(user, "GetSystemMetrics", 78)), int(call(user, "GetSystemMetrics", 79)))))
+	var initial *initialSDRLoad
+	if len(os.Args)>1 {initial=beginInitialSDR(os.Args[1],previewLimit)}
+	fonts()
 	startupChromeBrush = call(gdi, "CreateSolidBrush", rgb(27, 27, 29))
 	startupCanvasBrush = call(gdi, "CreateSolidBrush", rgb(19, 19, 19))
 	startupMark("fonts_and_brushes")
@@ -2322,17 +2336,27 @@ func main() {
 	resizeCanvas()
 	show := restoreInitialWindow(hwnd)
 	startupMark("restored_window")
+	if initial!=nil {
+		startupMark("initial_open_begin")
+		// The file decode is already running. No synchronous stat on a NAS.
+		openResolvedPath(initial.path,nil,nil)
+		initial.window<-hwnd
+		startupMark("initial_open_dispatched")
+		initial.waitBriefly()
+		handleResults()
+	}
 	call(user, "ShowWindow", hwnd, n(show))
 	// Paint the initial invalid regions immediately; do not wait for image I/O.
 	call(user, "RedrawWindow", hwnd, 0, 0, 0x80|0x100) // ALLCHILDREN | UPDATENOW
 	startupPainting = false
 	startupMark("initial_window_painted")
-	if len(os.Args)==1 {startupFlush()}
+	if len(os.Args)==1 || startupHas("first_image_drawn") {startupFlush()}
+	if initial!=nil {schedule()}
 	requestTitleLabel()
 	windowStateReady = true
 	queueWindowState(hwnd)
 	call(user, "SetFocus", canvas)
-	if len(os.Args) > 1 {
+	if len(os.Args) > 1 && initial==nil {
 		startupMark("initial_open_begin")
 		openPath(os.Args[1])
 		startupMark("initial_open_dispatched")
