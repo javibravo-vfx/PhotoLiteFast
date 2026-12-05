@@ -321,6 +321,8 @@ jobs:
           } finally { Pop-Location }
           Get-Content exr-matrix-candidate.txt | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           Get-Content exr-matrix-stable.txt | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          # Baseline is diagnostic only; candidate checks above remain fatal.
+          exit 0
 
       - uses: actions/upload-artifact@v4
         if: always() && github.event_name == 'pull_request' && github.head_ref == 'perf/exr-multichannel'

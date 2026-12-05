@@ -1,3 +1,10 @@
+V0.41.0 — FASTER EXR MULTICHANNEL AND STARTUP
+- Faster EXR decoding with bounded parallel OpenEXRCore chunk processing and reusable decoder pipelines.
+- Automatically select the decoder for large multichannel EXRs, retaining the native fallback.
+- Decode multiple AOVs in a single pass for faster contact sheets; reuse cached AOV data and avoid redundant reads.
+- Defer unused Review and graphics initialization to reduce startup time and memory.
+- Preserve existing image quality, color transforms, portable updates and 360° viewer behavior.
+
 V0.40.0 — PORTABLE IN-APP UPDATES
 - Check for stable updates directly from the context menu using the official GitHub releases.
 - Enable optional daily update checks; disabled by default and scheduled after startup.
