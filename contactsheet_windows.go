@@ -294,7 +294,7 @@ func contactContextMenu(l uintptr) {
 	m:=call(user,"CreatePopupMenu")
 	if m==0 {return}
 	defer call(user,"DestroyMenu",m)
-	call(user,"AppendMenuW",m,0,1,u("Return to 2D view (Esc)"))
+	call(user,"AppendMenuW",m,0,1,u("Return to 2D view"))
 	fl:=uintptr(0);if sheet.page==0 {fl=1}
 	call(user,"AppendMenuW",m,fl,2,u("Previous page"))
 	fl=0;if sheet.page+1>=contactPageCount(len(sheet.layers)) {fl=1}
