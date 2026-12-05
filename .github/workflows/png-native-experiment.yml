@@ -1,0 +1,50 @@
+name: Native PNG codec experiment
+on:
+  push:
+    branches: [perf/png-codec]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build experimental libspng package
+        shell: pwsh
+        run: |
+          $vcpkg = $env:VCPKG_INSTALLATION_ROOT
+          if (-not $vcpkg) { throw "vcpkg unavailable" }
+          & "$vcpkg/vcpkg.exe" install libspng:x64-windows --classic
+          if ($LASTEXITCODE -ne 0) { throw "libspng installation failed" }
+          & "$vcpkg/vcpkg.exe" list
+          $bin = Join-Path $vcpkg "installed/x64-windows/bin"
+          $dll = Get-ChildItem $bin -Filter '*spng*.dll' | Select-Object -First 1
+          if (-not $dll) { throw "libspng DLL missing" }
+          "PHOTO_SPNG_DLL=$($dll.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+      - name: Generate PNG fixtures
+        shell: pwsh
+        run: |
+          python -m pip install "numpy==2.2.6" "Pillow==11.3.0"
+          if ($LASTEXITCODE -ne 0) { throw "Dependencies failed" }
+          python tests/create_png_fixtures.py
+          if ($LASTEXITCODE -ne 0) { throw "Fixtures failed" }
+      - name: Compare complete decode plus identical WIC scaling and color conversion
+        shell: pwsh
+        run: |
+          $env:PHOTO_PNG_FIXTURES = (Resolve-Path tests/png-fixtures).Path
+          go test -run '^TestNativePNGComparison$' -count=1 -v . | Tee-Object -FilePath png-native-results.txt
+          if ($LASTEXITCODE -ne 0) { throw "Native PNG benchmark failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Native-PNG-results
+          path: png-native-results.*
+          if-no-files-found: warn
