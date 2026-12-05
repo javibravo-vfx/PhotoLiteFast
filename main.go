@@ -845,7 +845,8 @@ func handleResults() {
 		}
 	}
 }
-func openPath(path string) {
+func openPath(path string) {openPathWithDropGrace(path,false)}
+func openPathWithDropGrace(path string,dropped bool) {
 	path = strings.Trim(path, "\"")
 	if a, e := filepath.Abs(path); e == nil {
 		path = a
@@ -866,7 +867,10 @@ func openPath(path string) {
 		path = filepath.Join(path, names[0])
 		fi=nil // metadata belongs to the directory, not the selected file
 	}
+	warm:=dropped && current=="" && !reviewMode && !contactActive() && !panoramaActive()
+	if warm {armDropLoadingGrace(path)}
 	openResolvedPath(path,fi,statErr)
+	if warm && current!="" {ensureTarget()}
 }
 
 func openResolvedPath(path string,fi os.FileInfo,statErr error) {
@@ -1265,6 +1269,7 @@ func renderCPU(dc uintptr) bool {
 		msg := "Open an image"
 		sub := "Drop a file here or press Ctrl + O"
 		if current != "" {
+			if !bad[req(current,false)] && dropLoadingDeferred(current) {return false}
 			msg = "Loading image…"
 			sub = ""
 			if bad[req(current, false)] {
@@ -1275,6 +1280,7 @@ func renderCPU(dc uintptr) bool {
 				}
 			}
 		}
+		if dropTraceActive && msg == "Loading image…" {startupMark("drop_loading_drawn")}
 		text(dc, R(0, ch/2-S(42), cw, S(36)), msg, fg, titleFont, 1)
 		text(dc, R(0, ch/2, cw, S(30)), sub, muted, font, 1)
 		return false
@@ -1797,7 +1803,9 @@ func drop(w uintptr) {
 		b := make([]uint16, l+1)
 		call(shell, "DragQueryFileW", w, 0, ptr(&b[0]), l+1)
 		call(shell, "DragFinish", w)
-		openPath(syscall.UTF16ToString(b))
+		path:=syscall.UTF16ToString(b)
+		beginDropTrace()
+		if !openEmptySDRDrop(path) {openPathWithDropGrace(path,true)}
 		return
 	}
 	call(shell, "DragFinish", w)
@@ -2142,6 +2150,10 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		} else if w == 2 {
 			call(user, "KillTimer", h, 2)
 			copyStatus = ""
+			redraw()
+		} else if w == dropLoadingTimer {
+			call(user,"KillTimer",h,dropLoadingTimer)
+			dropGracePath=""
 			redraw()
 		} else if w == hdrDragTimer {
 			flushHDRDrag()

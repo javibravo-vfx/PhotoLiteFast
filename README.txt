@@ -1,3 +1,9 @@
+V0.41.1-beta.2 — SMOOTHER DRAG AND DROP
+- Start PNG/JPEG decoding before folder work when dropping onto the empty viewer.
+- Prepare the graphics target while the foreground decode runs.
+- Delay the loading label by up to 100 ms for empty-viewer drops in all formats, without waiting for disk I/O on the UI thread beyond the existing path resolution.
+- Preserve native HDR/EXR color and decoding, image quality, navigation and the previous direct-opening improvements.
+
 V0.41.1-beta.1 — FASTER DIRECT PNG/JPEG OPENING
 - Start decoding a command-line PNG or JPEG while the native window initializes.
 - Avoid a redundant synchronous metadata lookup before initial image display.

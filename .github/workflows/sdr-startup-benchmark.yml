@@ -51,9 +51,16 @@ jobs:
           python scripts/benchmark_sdr_startup_windows.py --stable "$base/PhotoLiteFast.exe" --candidate PhotoLiteFast.exe
           if ($LASTEXITCODE -ne 0) { throw "GUI benchmark failed" }
           Get-Content sdr-startup-results.md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+      - name: Exercise drag and drop into running viewer
+        shell: pwsh
+        run: |
+          python scripts/benchmark_drop_windows.py --candidate PhotoLiteFast.exe
+          if ($LASTEXITCODE -ne 0) { throw "Drop benchmark failed" }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: SDR-direct-opening-comparison
-          path: sdr-startup-results.*
+          path: |
+            sdr-startup-results.*
+            drop-results.json
           if-no-files-found: warn

@@ -9,7 +9,7 @@ import (
     "time"
 )
 
-// Only the cold command-line path for common SDR still images is affected.
+// Early foreground decoding for command-line opening and empty-viewer drops.
 // Existing keyboard navigation, PNG/JPEG quality and HDR decoding stay intact.
 type initialSDRLoad struct {
     path string
@@ -32,7 +32,7 @@ func beginInitialSDR(arg string,limit int) *initialSDRLoad {
     // Same request key and decoder as ordinary navigation. Register before
     // starting the worker so schedule() never opens this file twice.
     q:=req(path,false)
-    if jobs[q]||cache[q]!=nil {return nil}
+    if jobs[q]||cache[q]!=nil||len(jobs)>=2||pendingDeletes[docKey(path)] {return nil}
     jobs[q]=true
     initial:=&initialSDRLoad{path:path,done:make(chan struct{}),window:make(chan uintptr,1)}
     startupMark("initial_decode_dispatched_early")
@@ -64,4 +64,36 @@ func (s *initialSDRLoad) waitBriefly() {
     case <-s.done:
     case <-timer.C:
     }
+}
+
+// The empty viewer already has a visible window: do not wait on the UI
+// thread. Give quick SDR drops a short grace period before showing Loading.
+const dropLoadingTimer = 0x5344
+const dropLoadingGrace = 100*time.Millisecond
+var dropGracePath string
+var dropGraceUntil time.Time
+
+func dropLoadingDeferred(path string) bool {
+    return dropGracePath!="" && strings.EqualFold(path,dropGracePath) && time.Now().Before(dropGraceUntil)
+}
+
+func armDropLoadingGrace(path string) {
+    dropGracePath=path
+    dropGraceUntil=time.Now().Add(dropLoadingGrace)
+    call(user,"SetTimer",hwnd,dropLoadingTimer,uintptr(dropLoadingGrace/time.Millisecond),0)
+}
+
+func openEmptySDRDrop(path string) bool {
+    // Leave established image navigation and non-SDR formats unchanged.
+    if current!="" || reviewMode || contactActive() || panoramaActive() {return false}
+    initial:=beginInitialSDR(path,previewLimit)
+    if initial==nil {return false}
+    armDropLoadingGrace(initial.path)
+    initial.window<-hwnd
+    openResolvedPath(initial.path,nil,nil)
+    // The decoder runs in parallel with first-use GPU initialization.
+    // If Direct2D is unavailable the ordinary CPU renderer still works.
+    ensureTarget()
+    startupMark("drop_open_dispatched")
+    return true
 }

@@ -26,3 +26,13 @@ func TestInitialSDRWait(t *testing.T){
     s.waitBriefly()
     if time.Since(before)>100*time.Millisecond {t.Fatal("already ready decode delayed")}
 }
+
+func TestInitialSDRDropGrace(t *testing.T) {
+    oldPath,oldUntil:=dropGracePath,dropGraceUntil
+    defer func(){dropGracePath,dropGraceUntil=oldPath,oldUntil}()
+    dropGracePath="Image.PNG"
+    dropGraceUntil=time.Now().Add(dropLoadingGrace)
+    if !dropLoadingDeferred("image.png")||dropLoadingDeferred("other.png"){t.Fatal("incorrect path grace")}
+    dropGraceUntil=time.Now().Add(-time.Millisecond)
+    if dropLoadingDeferred("Image.PNG"){t.Fatal("expired grace")}
+}
