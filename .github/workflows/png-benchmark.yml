@@ -1,0 +1,37 @@
+name: Large PNG performance investigation
+on:
+  push:
+    branches: [perf/png-large]
+permissions:
+  contents: read
+jobs:
+  png:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate 4K, 6K and 8K test images
+        shell: pwsh
+        run: |
+          python -m pip install "numpy==2.2.6" "Pillow==11.3.0"
+          if ($LASTEXITCODE -ne 0) { throw "Dependencies failed" }
+          python tests/create_png_fixtures.py
+          if ($LASTEXITCODE -ne 0) { throw "Fixture generation failed" }
+      - name: Benchmark native WIC, in-memory scaling and Go decoder
+        shell: pwsh
+        run: |
+          $env:PHOTO_PNG_FIXTURES = (Resolve-Path tests/png-fixtures).Path
+          go test -run '^TestLargePNGComparison$' -count=1 -v . | Tee-Object -FilePath png-results.txt
+          if ($LASTEXITCODE -ne 0) { throw "PNG benchmark failed" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Large-PNG-results
+          path: png-results.*
+          if-no-files-found: warn
