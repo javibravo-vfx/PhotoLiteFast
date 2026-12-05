@@ -53,3 +53,17 @@ func startupFlush() {
 	data,err:=json.MarshalIndent(startupEvents,"","  ")
 	if err==nil {_=os.WriteFile(startupTracePath,data,0600)}
 }
+
+ // Separate opt-in timing for a shell drop into an already-open viewer.
+var dropTraceActive bool
+func beginDropTrace() {
+    path:=os.Getenv("PHOTO_LITE_DROP_TRACE")
+    if path=="" {return}
+    startupTracePath=path
+    startupTraceStart=time.Now()
+    startupProcessOffset=0
+    startupEvents=nil
+    startupTraceFlushed=false
+    dropTraceActive=true
+    startupMark("drop_received")
+}

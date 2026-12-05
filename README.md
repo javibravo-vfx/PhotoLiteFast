@@ -103,6 +103,7 @@ Great for comp notes, paint fixes, cleanup, tracking feedback and frame-by-frame
 | **F / H** — Fit / no upscaling | **R / O** — Rectangle / ellipse |
 | **1** — Toggle 1:1 | **T / N** — Text / numbered marker |
 | **F11** — Fullscreen | **X** — Eraser |
+| **Esc** — Close application | **Esc** — Close application (save safeguards) |
 | **R / G / B / A** — Solo channel | **Ctrl+Z / Ctrl+Y** — Undo / redo |
 | **C** — RGB | **Ctrl+S** — Save editable review |
 | **Ctrl+C** — Copy clean image | **Ctrl+E** — Export review |

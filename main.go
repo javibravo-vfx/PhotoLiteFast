@@ -480,6 +480,7 @@ type result struct {
 	reviewStatus string
 	notes        *notesResult
 	deletion     *deleteResult
+	startupDirectory bool
 }
 
 var results = make(chan result, 16)
@@ -730,7 +731,9 @@ func schedule() {
 	}
 	q := req(current, false)
 	launch(q)
-	if panoramaActive() { return }
+	// Initial command-line decode owns the foreground. Defer neighbour and
+	// original-resolution work until after the first window paint.
+	if startupPainting || panoramaActive() { return }
 	p := currentPixels()
 	if p != nil && wantFull(p) {
 		launch(req(current, true))
@@ -811,6 +814,11 @@ func handleResults() {
 				delete(discardedJobs, r.req)
 				continue
 			}
+			if r.startupDirectory {
+				// A directory may have an image extension. Preserve the normal folder-open behavior.
+				if strings.EqualFold(current,r.req.path) {openPath(r.req.path)}
+				continue
+			}
 			if r.p == nil {
 				bad[r.req] = true
 			} else {
@@ -837,7 +845,8 @@ func handleResults() {
 		}
 	}
 }
-func openPath(path string) {
+func openPath(path string) {openPathWithDropGrace(path,false)}
+func openPathWithDropGrace(path string,dropped bool) {
 	path = strings.Trim(path, "\"")
 	if a, e := filepath.Abs(path); e == nil {
 		path = a
@@ -858,6 +867,13 @@ func openPath(path string) {
 		path = filepath.Join(path, names[0])
 		fi=nil // metadata belongs to the directory, not the selected file
 	}
+	warm:=dropped && current=="" && !reviewMode && !contactActive() && !panoramaActive()
+	if warm {armDropLoadingGrace(path)}
+	openResolvedPath(path,fi,statErr)
+	if warm && current!="" {ensureTarget()}
+}
+
+func openResolvedPath(path string,fi os.FileInfo,statErr error) {
 	changed:=false
 	if isEXR(path)&&statErr==nil&&fi!=nil {changed=invalidateEXRRevision(path,fi)}
 	if pendingDeletes[docKey(path)] || current != "" && strings.EqualFold(current, path) {
@@ -1253,6 +1269,7 @@ func renderCPU(dc uintptr) bool {
 		msg := "Open an image"
 		sub := "Drop a file here or press Ctrl + O"
 		if current != "" {
+			if !bad[req(current,false)] && dropLoadingDeferred(current) {return false}
 			msg = "Loading image…"
 			sub = ""
 			if bad[req(current, false)] {
@@ -1263,6 +1280,7 @@ func renderCPU(dc uintptr) bool {
 				}
 			}
 		}
+		if dropTraceActive && msg == "Loading image…" {startupMark("drop_loading_drawn")}
 		text(dc, R(0, ch/2-S(42), cw, S(36)), msg, fg, titleFont, 1)
 		text(dc, R(0, ch/2, cw, S(30)), sub, muted, font, 1)
 		return false
@@ -1550,7 +1568,7 @@ func contextMenu(l uintptr) {
 		if canOpenPanorama() {
 			label:="View HDRI 360°"
 			fl:=uintptr(0)
-			if panoramaActive() {label="Return to 2D view (Esc)";fl=8}
+			if panoramaActive() {label="Return to 2D view";fl=8}
 			call(user,"AppendMenuW",menu,fl,17,u(label))
 		}
 	}
@@ -1708,6 +1726,12 @@ func action(a string) {
 	}
 }
 func key(v, l uintptr) {
+	// Escape closes through the same guarded path as the title-bar X.
+	// Ignore autorepeat so cancelling a save prompt cannot reopen it.
+	if v == 0x1b {
+		if l&(1<<30) == 0 {call(user,"PostMessageW",hwnd,0x10,0,0)}
+		return
+	}
 	if contactKey(v,l) {return}
 	if panoramaKey(v,l) {return}
 	if v == 0x2e && !reviewMode {
@@ -1749,12 +1773,6 @@ func key(v, l uintptr) {
 		}
 	case 0x7a:
 		toggleFull()
-	case 0x1b:
-		if fullscreen {
-			toggleFull()
-		} else {
-			resetZoom()
-		}
 	case 0x6b, 0xbb:
 		action("plus")
 	case 0x6d, 0xbd:
@@ -1785,7 +1803,9 @@ func drop(w uintptr) {
 		b := make([]uint16, l+1)
 		call(shell, "DragQueryFileW", w, 0, ptr(&b[0]), l+1)
 		call(shell, "DragFinish", w)
-		openPath(syscall.UTF16ToString(b))
+		path:=syscall.UTF16ToString(b)
+		beginDropTrace()
+		if !openEmptySDRDrop(path) {openPathWithDropGrace(path,true)}
 		return
 	}
 	call(shell, "DragFinish", w)
@@ -1848,11 +1868,11 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		}
 		call(user, "EndPaint", h, ptr(&ps))
 		// The regular paint path does not inspect the cache a second time.
-		if drawn&&startupTracePath!=""&&!startupTraceFlushed {
+		if drawn&&startupTracePath!=""&&!startupTraceFlushed && call(user,"IsWindowVisible",hwnd)!=0 {
 			q,p:=visible()
 			if p!=nil&&q.path==current {
 				startupMark("first_image_drawn")
-				startupFlush()
+				if !startupPainting {startupFlush()}
 			}
 		}
 		return 0
@@ -2131,6 +2151,10 @@ func wndProc(h, m, w, l uintptr) uintptr {
 			call(user, "KillTimer", h, 2)
 			copyStatus = ""
 			redraw()
+		} else if w == dropLoadingTimer {
+			call(user,"KillTimer",h,dropLoadingTimer)
+			dropGracePath=""
+			redraw()
 		} else if w == hdrDragTimer {
 			flushHDRDrag()
 		} else if w == windowStateTimer {
@@ -2285,8 +2309,10 @@ func main() {
 	if dpi < 96 {
 		dpi = 96
 	}
-	fonts()
 	previewLimit = max(2560, min(4096, max(int(call(user, "GetSystemMetrics", 78)), int(call(user, "GetSystemMetrics", 79)))))
+	var initial *initialSDRLoad
+	if len(os.Args)>1 {initial=beginInitialSDR(os.Args[1],previewLimit)}
+	fonts()
 	startupChromeBrush = call(gdi, "CreateSolidBrush", rgb(27, 27, 29))
 	startupCanvasBrush = call(gdi, "CreateSolidBrush", rgb(19, 19, 19))
 	startupMark("fonts_and_brushes")
@@ -2322,17 +2348,27 @@ func main() {
 	resizeCanvas()
 	show := restoreInitialWindow(hwnd)
 	startupMark("restored_window")
+	if initial!=nil {
+		startupMark("initial_open_begin")
+		// The file decode is already running. No synchronous stat on a NAS.
+		openResolvedPath(initial.path,nil,nil)
+		initial.window<-hwnd
+		startupMark("initial_open_dispatched")
+		initial.waitBriefly()
+		handleResults()
+	}
 	call(user, "ShowWindow", hwnd, n(show))
 	// Paint the initial invalid regions immediately; do not wait for image I/O.
 	call(user, "RedrawWindow", hwnd, 0, 0, 0x80|0x100) // ALLCHILDREN | UPDATENOW
 	startupPainting = false
 	startupMark("initial_window_painted")
-	if len(os.Args)==1 {startupFlush()}
+	if len(os.Args)==1 || startupHas("first_image_drawn") {startupFlush()}
+	if initial!=nil {schedule()}
 	requestTitleLabel()
 	windowStateReady = true
 	queueWindowState(hwnd)
 	call(user, "SetFocus", canvas)
-	if len(os.Args) > 1 {
+	if len(os.Args) > 1 && initial==nil {
 		startupMark("initial_open_begin")
 		openPath(os.Args[1])
 		startupMark("initial_open_dispatched")
@@ -2341,6 +2377,9 @@ func main() {
 	if cleanupStage!="" {go cleanupUpdateHelper(cleanupStage)}
 	var m msg
 	for int32(call(user, "GetMessageW", ptr(&m), 0, 0, 0)) > 0 {
+		// Child controls (including inline text) share the main Escape shortcut.
+		// Native modal dialogs retain their own Escape-to-cancel behavior.
+		if m.Message == 0x100 && m.W == 0x1b {key(m.W,m.L);continue}
 		call(user, "TranslateMessage", ptr(&m))
 		call(user, "DispatchMessageW", ptr(&m))
 	}

@@ -1,3 +1,9 @@
+V0.41.1 — FASTER IMAGE OPENING AND ESC TO CLOSE
+- Start PNG/JPEG decoding while the native window initializes or when dropped onto the empty viewer, avoiding redundant synchronous path checks.
+- Prepare the graphics target in parallel with decoding and avoid flashing the loading label for quick drops across image formats.
+- Press Esc to close the application in 2D, fullscreen, 360°, contact sheet or Review, using the normal close and unsaved-review safeguards. Use the respective view controls to return to 2D.
+- Preserve native HDR/EXR decoding and color, multichannel performance, image quality and keyboard navigation.
+
 V0.41.0 — FASTER EXR MULTICHANNEL AND STARTUP
 - Faster EXR decoding with bounded parallel OpenEXRCore chunk processing and reusable decoder pipelines.
 - Automatically select the decoder for large multichannel EXRs, retaining the native fallback.
