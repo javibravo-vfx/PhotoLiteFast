@@ -1,3 +1,7 @@
+V0.41.3 — SIMPLIFIED APP ICON
+- Refine the app icon with a single rounded cyan photo frame, gold landscape and transparent pencil cutout. Remove the outer focus markers for improved legibility at taskbar sizes.
+- Match the VFX Explorer frame stroke and corner geometry. No changes to the viewer or image decoding.
+
 V0.41.2 — NEW APP ICON
 - Updated the Photo Lite Fast icon to the approved cyan and gold design, matching the VFX Explorer and 3D Lite Fast family.
 - Regenerated transparent Windows icon resources at 16, 24, 32, 48, 64, 128 and 256 pixels. No changes to viewer functionality or performance.

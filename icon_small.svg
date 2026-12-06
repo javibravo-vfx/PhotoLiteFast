@@ -1,29 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
-  <title>Photo Lite Fast — approved 02D</title>
+  <title>Photo Lite Fast — approved rounded frame</title>
   <defs>
-    <!-- The outline is 3.8 units; the cutout extends exactly 3.8 units
-         outside it (11.4 = 3.8 + 2 * 3.8). The body remains transparent. -->
+    <!-- The cutout extends one pencil-outline width outside the pencil and
+         clears the hollow body. All gaps are transparent, not background paint. -->
     <mask id="pencil-cutout" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
       <rect width="100" height="100" fill="white"/>
-      <g transform="translate(60 87.4) rotate(-45)">
+      <g transform="translate(55.05 93.6) rotate(-45) scale(1.355)">
         <path d="M0 0 L11 -6 H37 Q40 -6 40 -3 V3 Q40 6 37 6 H11 Z"
-              fill="black" stroke="black" stroke-width="11.4" stroke-linejoin="round"/>
+              fill="black" stroke="black" stroke-width="8.4133" stroke-linejoin="round"/>
       </g>
     </mask>
   </defs>
-  <!-- Common family: 15/256 canvas stroke, VFX Explorer's exact outer bounds
-       and corner radius; the marker legs retain the original 13 x 11 units. -->
-  <path d="M3.3297 21.6297 V16.6297 Q3.3297 10.6297 9.3297 10.6297 H16.3297 M83.6703 10.6297 H90.6703 Q96.6703 10.6297 96.6703 16.6297 V21.6297 M96.6703 82.6703 V87.6703 Q96.6703 93.6703 90.6703 93.6703 H83.6703 M16.3297 93.6703 H9.3297 Q3.3297 93.6703 3.3297 87.6703 V82.6703"
-        fill="none" stroke="#16C8EC" stroke-width="5.859375" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Same 15/256 stroke, corner geometry and body-top alignment as VFX
+       Explorer. The landscape and sun have one frame-stroke of clearance. -->
   <g mask="url(#pencil-cutout)">
-    <path d="M22 28.15 H78 V77.15 H22 Z"
-          fill="none" stroke="#16C8EC" stroke-width="5.859375" stroke-linecap="round" stroke-linejoin="round"/>
-    <path d="M27 70 L41 47 Q42.5 45 44 47 L56 62 L62 55 Q63 54 64.5 56 L73 68 V70 Z" fill="#F4C443"/>
-    <circle cx="65" cy="39.5" r="5.5" fill="#F4C443"/>
+    <path d="M3.3297 24.9597 Q3.3297 18.9597 9.3297 18.9597 H74 Q80 18.9597 80 24.9597 V74.2 Q80 80.2 74 80.2 H9.3297 Q3.3297 80.2 3.3297 74.2 Z"
+          stroke="#16C8EC" stroke-width="5.859375" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M12.1188 71.4109 L30 42 Q32 39 34 42 L50 61 L58 52 Q60 50 62 53 L71.2109 69 V71.4109 Z" fill="#F4C443"/>
+    <circle cx="63.7609" cy="35.1988" r="7.45" fill="#F4C443"/>
   </g>
-  <g transform="translate(60 87.4) rotate(-45)">
+  <g transform="translate(55.05 93.6) rotate(-45) scale(1.355)">
     <path d="M0 0 L11 -6 H37 Q40 -6 40 -3 V3 Q40 6 37 6 H11 Z"
-          fill="none" stroke="#16C8EC" stroke-width="3.8" stroke-linejoin="round"/>
+          stroke="#16C8EC" stroke-width="2.8044" stroke-linejoin="round" fill="none"/>
     <path d="M0 0 L11 -6 V6 Z M31 -6 H37 Q40 -6 40 -3 V3 Q40 6 37 6 H31 Z" fill="#16C8EC"/>
   </g>
 </svg>
