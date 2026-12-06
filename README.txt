@@ -1,3 +1,7 @@
+V0.41.6 — REFINED APP ICON
+- Widen the photo frame to the VFX Explorer folder width and rebalance the landscape, sun and pencil inside it.
+- Redraw the smaller mountain with symmetric slopes. Outline widths are unchanged. No changes to the viewer or image decoding.
+
 V0.41.5 — FULL-CANVAS APP ICON
 - Enlarge the app icon to fill the canvas in the same proportions as VFX Explorer: the photo frame rises to the folder tab height and the pencil tip reaches the folder baseline.
 - Keep every outline width unchanged; the landscape and sun keep one frame-stroke of clearance. No changes to the viewer or image decoding.
