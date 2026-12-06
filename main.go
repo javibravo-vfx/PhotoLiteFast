@@ -2162,6 +2162,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		} else if w == updateTimer {
 			call(user,"KillTimer",h,updateTimer)
 			// After first paint, and only contact GitHub if the user opted in.
+			startBackupCleanup()
 			startUpdateCheck(false)
 			call(user,"SetTimer",h,updateTimer,3600000,0)
 		}
