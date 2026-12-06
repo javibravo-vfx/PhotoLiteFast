@@ -5,21 +5,23 @@
          clears the hollow body. All gaps are transparent, not background paint. -->
     <mask id="pencil-cutout" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
       <rect width="100" height="100" fill="white"/>
-      <g transform="translate(55.05 93.6) rotate(-45) scale(1.355)">
+      <g transform="translate(55.05 94.7) rotate(-45) scale(1.355)">
         <path d="M0 0 L11 -6 H37 Q40 -6 40 -3 V3 Q40 6 37 6 H11 Z"
               fill="black" stroke="black" stroke-width="8.4133" stroke-linejoin="round"/>
       </g>
     </mask>
   </defs>
-  <!-- Same 15/256 stroke, corner geometry and body-top alignment as VFX
-       Explorer. The landscape and sun have one frame-stroke of clearance. -->
+  <!-- Same 15/256 stroke and corner geometry as VFX Explorer, and the same
+       canvas proportions: the frame top meets the folder tab top (outer edge
+       7.70) and the pencil tip meets the folder bottom (outer edge 96.60).
+       The landscape and sun keep one frame-stroke of clearance. -->
   <g mask="url(#pencil-cutout)">
-    <path d="M3.3297 24.9597 Q3.3297 18.9597 9.3297 18.9597 H74 Q80 18.9597 80 24.9597 V74.2 Q80 80.2 74 80.2 H9.3297 Q3.3297 80.2 3.3297 74.2 Z"
+    <path d="M3.3297 16.6297 Q3.3297 10.6297 9.3297 10.6297 H74 Q80 10.6297 80 16.6297 V75.3 Q80 81.3 74 81.3 H9.3297 Q3.3297 81.3 3.3297 75.3 Z"
           stroke="#16C8EC" stroke-width="5.859375" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-    <path d="M12.1188 71.4109 L30 42 Q32 39 34 42 L50 61 L58 52 Q60 50 62 53 L71.2109 69 V71.4109 Z" fill="#F4C443"/>
-    <circle cx="63.7609" cy="35.1988" r="7.45" fill="#F4C443"/>
+    <path d="M12.1188 72.5109 L30 36.7479 Q32 33.1 34 36.7479 L50 59.8515 L58 48.9077 Q60 46.4757 62 50.1237 L71.2109 69.5793 V72.5109 Z" fill="#F4C443"/>
+    <circle cx="63.7609" cy="26.8688" r="7.45" fill="#F4C443"/>
   </g>
-  <g transform="translate(55.05 93.6) rotate(-45) scale(1.355)">
+  <g transform="translate(55.05 94.7) rotate(-45) scale(1.355)">
     <path d="M0 0 L11 -6 H37 Q40 -6 40 -3 V3 Q40 6 37 6 H11 Z"
           stroke="#16C8EC" stroke-width="2.8044" stroke-linejoin="round" fill="none"/>
     <path d="M0 0 L11 -6 V6 Z M31 -6 H37 Q40 -6 40 -3 V3 Q40 6 37 6 H31 Z" fill="#16C8EC"/>

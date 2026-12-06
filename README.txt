@@ -1,3 +1,7 @@
+V0.41.5 — FULL-CANVAS APP ICON
+- Enlarge the app icon to fill the canvas in the same proportions as VFX Explorer: the photo frame rises to the folder tab height and the pencil tip reaches the folder baseline.
+- Keep every outline width unchanged; the landscape and sun keep one frame-stroke of clearance. No changes to the viewer or image decoding.
+
 V0.41.4 — AUTOMATIC UPDATE BACKUP CLEANUP
 - Retain only the latest successful update backup for manual recovery; automatically remove older completed backups after a successful restart or in the background after startup.
 - Preserve incomplete updates, unknown or redirected files, preferences and review data. Cleanup never blocks initial window painting and does not change the update rollback policy.
