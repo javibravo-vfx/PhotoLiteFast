@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"unicode/utf16"
@@ -266,7 +267,8 @@ func beginMark(pt point) bool {
 		return true
 	}
 
-	m := mark{Kind: reviewTool, Points: []reviewPoint{a}, Color: reviewColor, Width: float64(S(reviewWidth)) / s, FontSize: float64(S(reviewFontSize)) / s}
+	kind, dash, smooth := toolMark(reviewTool)
+	m := mark{Kind: kind, Dash: dash, Smooth: smooth, Points: []reviewPoint{a}, Color: reviewColor, Width: float64(S(reviewWidth)) / s, FontSize: float64(S(reviewFontSize)) / s}
 	if m.Kind == "text" || m.Kind == "pin" {
 		m.Font = reviewFontStyle
 	}
@@ -274,7 +276,7 @@ func beginMark(pt point) bool {
 		m.PinStyle = reviewPinStyle
 		m.PinFill = reviewPinFill
 	}
-	if reviewTool == "arrow" {
+	if m.Kind == "arrow" {
 		m.StartTip = defaultStartTip
 		m.EndTip = defaultEndTip
 	}
@@ -285,7 +287,7 @@ func beginMark(pt point) bool {
 		startInline(m, -1)
 		return true
 	}
-	if reviewTool != "pen" {
+	if m.Kind != "pen" {
 		m.Points = append(m.Points, a)
 	}
 	draft = &m
@@ -327,6 +329,13 @@ func moveMark(pt point) {
 		}
 	} else if draft.Kind == "pen" {
 		b := draft.Points[len(draft.Points)-1]
+		if draft.Smooth {
+			// Smoothed freehand: the ink trails the cursor (~6 screen px).
+			var moved bool
+			if a, moved = steadyInk(b, a, float64(S(6))/scale(currentPixels())); !moved {
+				return
+			}
+		}
 		if math.Hypot(a.X-b.X, a.Y-b.Y)*scale(currentPixels()) < .65 || len(draft.Points) >= 20000 {
 			return
 		}
@@ -349,7 +358,15 @@ func endMark(pt point) {
 	}
 	moveMark(pt)
 	m := *draft
-	if movingIndex < 0 && m.Kind == "pen" {
+	if movingIndex < 0 && m.Kind == "pen" && m.Smooth {
+		// Finish at the cursor, then turn the stabilized stroke into a clean curve.
+		if a, ok := screenToMark(pt, true); ok && len(m.Points) > 1 {
+			if b := m.Points[len(m.Points)-1]; math.Hypot(a.X-b.X, a.Y-b.Y)*scale(currentPixels()) >= 1 {
+				m.Points = append(slices.Clone(m.Points), a)
+			}
+		}
+		m.Points = smoothInk(m.Points, m.Width, 2/scale(currentPixels()))
+	} else if movingIndex < 0 && m.Kind == "pen" {
 		m.Points = simplifyInk(m.Points, m.Width)
 	}
 	mi := movingIndex
@@ -500,7 +517,7 @@ func reviewKey(v, l uintptr) bool {
 		reviewAction("rvedit")
 		return true
 	}
-	if !ctrl && v == 0x41 && selectedIndex >= 0 {
+	if !ctrl && !shift && v == 0x41 && selectedIndex >= 0 {
 		if _, m, ok := selectedMark(); ok {
 			if _, yes := convertArrow(m); yes {
 				reviewAction("rvconvert")
@@ -542,7 +559,12 @@ func reviewKey(v, l uintptr) bool {
 		}
 		return false
 	}
-	tools := map[uintptr]string{0x56: "pan", 0x48: "hand", 0x42: "pen", 0x41: "arrow", 0x4c: "line", 0x52: "box", 0x4f: "ellipse", 0x54: "text", 0x4e: "pin", 0x58: "eraser"}
+	tools := map[uintptr]string{0x56: "pan", 0x48: "hand", 0x42: "pen", 0x41: "arrow", 0x4c: "line", 0x52: "box", 0x4f: "ellipse", 0x54: "text", 0x4e: "pin", 0x58: "eraser", 0x53: "smooth"}
+	if shift {
+		for k, t := range map[uintptr]string{0x41: "arrowdash", 0x4c: "linedash", 0x53: "smoothdash"} {
+			tools[k] = t
+		}
+	}
 	if !ctrl && v == 0x4b { reviewAction("rvtool:crop"); return true }
 	if t, ok := tools[v]; ok {
 		if reviewTool == "crop" { finishCrop(false) }
@@ -605,7 +627,7 @@ func reviewAction(a string) bool {
 		cancelMark()
 		if d, m, ok := selectedMark(); ok && m.Kind == "arrow" {
 			d.replace(selectedIndex, swapTips(m))
-		} else if reviewTool == "arrow" {
+		} else if toolKind(reviewTool) == "arrow" {
 			defaultStartTip, defaultEndTip = defaultEndTip, defaultStartTip
 		}
 	case "rvstraight":
@@ -764,17 +786,35 @@ func newWrite() uintptr {
 	}
 	return w
 }
-func newStroke(f uintptr) uintptr {
+func newStroke(f uintptr) uintptr { return newStrokeStyle(f, false) }
+
+// Round caps and joins; dashed strokes use reviewDashPattern (custom dashes,
+// in stroke widths) so dashes scale with the annotation width.
+func newStrokeStyle(f uintptr, dashed bool) uintptr {
+	if dashed {
+		return newDashStroke(f, reviewDashPattern)
+	}
+	return newDashStroke(f, [2]float32{})
+}
+func newDashStroke(f uintptr, pattern [2]float32) uintptr {
 	p := struct {
 		Start, End, Dash, Join uint32
 		Miter                  float32
 		DashStyle              uint32
 		Offset                 float32
 	}{2, 2, 2, 2, 10, 0, 0}
+	var dashes, count uintptr
+	pat := new([2]float32) // heap: stays put while Direct2D reads it
+	*pat = pattern
+	if pattern[0] > 0 {
+		p.DashStyle = 5 // D2D1_DASH_STYLE_CUSTOM
+		dashes, count = uintptr(unsafe.Pointer(&pat[0])), 2
+	}
 	var s uintptr
-	if failed(com(f, 11, uintptr(unsafe.Pointer(&p)), 0, 0, uintptr(unsafe.Pointer(&s)))) {
+	if failed(com(f, 11, uintptr(unsafe.Pointer(&p)), dashes, count, uintptr(unsafe.Pointer(&s)))) {
 		return 0
 	}
+	runtime.KeepAlive(pat)
 	return s
 }
 func drawMarks(rt, df, wf, style uintptr, marks []mark, extra *mark, sx, sy, tx, ty float64, iw, ih int) {
@@ -797,7 +837,44 @@ func drawMarks(rt, df, wf, style uintptr, marks []mark, extra *mark, sx, sy, tx,
 	}
 	defer com(brush, 2)
 	set := func(c uint32, a float32) { v := rgba(c, a); com(brush, 8, uintptr(unsafe.Pointer(&v))) }
-	line := func(a, b reviewPoint, w float64) { com(rt, 15, packed(a), packed(b), brush, f32(w), style) }
+	cur := style
+	line := func(a, b reviewPoint, w float64) { com(rt, 15, packed(a), packed(b), brush, f32(w), cur) }
+	var dashStyle uintptr
+	defer func() {
+		if dashStyle != 0 {
+			com(dashStyle, 2)
+		}
+	}()
+	// Freehand dashes share one style; lines and arrow shafts get a pattern
+	// fitted to their length so they start and end with a dash. Falls back
+	// to solid if a style cannot be created.
+	var fitted uintptr
+	bodyStyle := func(m mark) uintptr {
+		if fitted != 0 {
+			com(fitted, 2)
+			fitted = 0
+		}
+		if !m.Dash || df == 0 {
+			return style
+		}
+		if m.Kind == "line" || m.Kind == "arrow" {
+			if fitted = newDashStroke(df, fitDash(shaftLength(m), m.Width)); fitted != 0 {
+				return fitted
+			}
+		}
+		if dashStyle == 0 {
+			dashStyle = newStrokeStyle(df, true)
+		}
+		if dashStyle == 0 {
+			return style
+		}
+		return dashStyle
+	}
+	defer func() {
+		if fitted != 0 {
+			com(fitted, 2)
+		}
+	}()
 	ellipse := func(x, y, rx, ry float64, fill bool, w float64) {
 		v := [4]float32{float32(x), float32(y), float32(rx), float32(ry)}
 		if fill {
@@ -846,10 +923,19 @@ func drawMarks(rt, df, wf, style uintptr, marks []mark, extra *mark, sx, sy, tx,
 			com(brush, 4, f32(1))
 		}
 		set(m.Color, 1)
+		body := bodyStyle(m)
 		switch m.Kind {
 		case "pen":
 			if len(m.Points) == 1 {
 				ellipse(a.X, a.Y, w/2, w/2, true, w)
+			} else if m.Dash {
+				if !smoothPath(rt, df, brush, body, m.Points, w) {
+					cur = body
+					for i := 1; i < len(m.Points); i++ {
+						line(m.Points[i-1], m.Points[i], w)
+					}
+					cur = style
+				}
 			} else {
 				if !filledInk(rt, df, brush, cachedInk(m)) && !smoothPath(rt, df, brush, style, m.Points, w) {
 					for i := 1; i < len(m.Points); i++ {
@@ -858,10 +944,14 @@ func drawMarks(rt, df, wf, style uintptr, marks []mark, extra *mark, sx, sy, tx,
 				}
 			}
 		case "line":
+			cur = body
 			line(a, b, w)
+			cur = style
 		case "arrow":
+			// Dashed shaft; arrowheads always stay solid.
+			cur = body
 			if len(m.Points) == 3 {
-				if !drawArrowCurve(rt, df, brush, style, m) {
+				if !drawArrowCurve(rt, df, brush, body, m) {
 					pts := arrowPath(m)
 					for i := 1; i < len(pts); i++ {
 						line(pts[i-1], pts[i], w)
@@ -870,6 +960,7 @@ func drawMarks(rt, df, wf, style uintptr, marks []mark, extra *mark, sx, sy, tx,
 			} else {
 				line(a, b, w)
 			}
+			cur = style
 			for _, g := range arrowTips(m) {
 				if g.Radius > 0 {
 					ellipse(g.Center.X, g.Center.Y, g.Radius, g.Radius, g.Fill, w)

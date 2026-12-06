@@ -75,7 +75,7 @@ The built-in ACES 1.x transforms are not a full OCIO configuration or a replacem
 
 Press **M** or click **Review** to turn any open frame into an editable review canvas.
 
-- Draw smooth freehand strokes, lines, rectangles, ellipses and three-point curved arrows.
+- Draw freehand or stabilized smooth strokes, lines, rectangles, ellipses and three-point curved arrows — lines, arrows and smooth strokes also come in dashed versions.
 - Add editable text and numbered markers; customize colors, stroke width, font, marker style and arrowheads.
 - Select, move, resize and edit annotations individually or as a group, with undo and redo.
 - Save notes beside each image as `image.ext.review.json`. Reopen them later or toggle their visibility with Shift+M.
@@ -98,8 +98,8 @@ Great for comp notes, paint fixes, cleanup, tracking feedback and frame-by-frame
 | :--- | :--- |
 | **Ctrl+O** — Open image | **M** — Enter/exit Review |
 | **← / →** — Previous/next image | **V** — Selection |
-| **Home / End** — First/last image | **B** — Freehand brush |
-| **Mouse wheel** — Zoom at cursor | **A / L** — Arrow / line |
+| **Home / End** — First/last image | **B / S** — Freehand / smooth brush (Shift+S dashed) |
+| **Mouse wheel** — Zoom at cursor | **A / L** — Arrow / line (Shift: dashed) |
 | **F / H** — Fit / no upscaling | **R / O** — Rectangle / ellipse |
 | **1** — Toggle 1:1 | **T / N** — Text / numbered marker |
 | **F11** — Fullscreen | **X** — Eraser |

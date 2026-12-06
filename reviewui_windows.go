@@ -74,7 +74,7 @@ func layoutReviewPanels() {
 	dock := reviewMode && !fullscreen
 	// Left rail, right inspector; utilities float in the top edge of the canvas.
 	toolW := S(36)
-	toolH := S(314)
+	toolH := S(426) // 15 tools × 28 + margins
 	rightW := S(174)
 	avail := height - top - bottom
 	placePanel(reviewToolbar, R(S(6), top+S(6), toolW, toolH), dock)
@@ -178,7 +178,7 @@ func paintPanel(h, dc uintptr) {
 	}
 	switch h {
 	case reviewToolbar:
-		tools := []struct{ k, i, tip, key string }{{"hand", "rvhand", "Hand / pan (Space or H)", "H"}, {"pan", "rvpan", "Selection / drag to select multiple (V)", "V"}, {"box", "rvbox", "Rectangle (R)", "R"}, {"ellipse", "rvellipse", "Ellipse (O)", "O"}, {"arrow", "rvarrow", "Arrow (A); drag middle handle to curve", "A"}, {"line", "rvline", "Line (L)", "L"}, {"pen", "rvpen", "Draw (B)", "B"}, {"text", "rvtext", "Text (T)", "T"}, {"pin", "rvpin", "Numbered note (N)", "N"}, {"eraser", "rveraser", "Eraser (X); drag to erase", "X"}, {"crop", "rvcrop", "Crop export region (K)", "K"}}
+		tools := []struct{ k, i, tip, key string }{{"hand", "rvhand", "Hand / pan (Space or H)", "H"}, {"pan", "rvpan", "Selection / drag to select multiple (V)", "V"}, {"box", "rvbox", "Rectangle (R)", "R"}, {"ellipse", "rvellipse", "Ellipse (O)", "O"}, {"arrow", "rvarrow", "Arrow (A); drag middle handle to curve", "A"}, {"arrowdash", "rvarrowdash", "Dashed arrow (Shift+A); drag middle handle to curve", "Shift+A"}, {"line", "rvline", "Line (L)", "L"}, {"linedash", "rvlinedash", "Dashed line (Shift+L)", "Shift+L"}, {"pen", "rvpen", "Draw (B)", "B"}, {"smooth", "rvsmooth", "Smooth draw (S)", "S"}, {"smoothdash", "rvsmoothdash", "Smooth dashed draw (Shift+S)", "Shift+S"}, {"text", "rvtext", "Text (T)", "T"}, {"pin", "rvpin", "Numbered note (N)", "N"}, {"eraser", "rveraser", "Eraser (X); drag to erase", "X"}, {"crop", "rvcrop", "Crop export region (K)", "K"}}
 		for i, t := range tools {
 			x := S(3)
 			y := S(3 + i*28)
@@ -228,7 +228,7 @@ func paintPanel(h, dc uintptr) {
 			panelButton(h, dc, r, fmt.Sprintf("rvw:%d", v), "", "", fmt.Sprintf("%d px", v), en, math.Abs(float64(w-v)) <= 1)
 			roundFill(dc, R(x+S(10), S(116)-S(v)/2, S(27), S(v)), fg, v)
 		}
-		arrowProps := (reviewTool == "arrow" && !sel) || (sel && m.Kind == "arrow" && len(selectedGroup) < 2)
+		arrowProps := (toolKind(reviewTool) == "arrow" && !sel) || (sel && m.Kind == "arrow" && len(selectedGroup) < 2)
 		if arrowProps {
 			startTip, endTip := defaultStartTip, defaultEndTip
 			if sel {
@@ -351,6 +351,12 @@ func paintPanel(h, dc uintptr) {
 			title := strings.TrimSpace(strings.ReplaceAll(m.Text, "\n", " "))
 			if title == "" {
 				title = map[string]string{"pen": "Brush", "box": "Rectangle", "ellipse": "Ellipse", "arrow": "Arrow", "line": "Line", "text": "Text", "pin": "Numbered note"}[m.Kind]
+				if m.Kind == "pen" && m.Smooth {
+					title = "Smooth brush"
+				}
+				if m.Dash {
+					title = "Dashed " + strings.ToLower(title)
+				}
 			}
 			if m.Kind == "pin" {
 				title = fmt.Sprintf("%d · %s", m.Number, title)

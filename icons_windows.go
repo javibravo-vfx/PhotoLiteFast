@@ -150,6 +150,36 @@ func vectorIcon(dc uintptr, x, y int, name string, c uintptr) bool {
 		line(3, -5, 8, 0, 3, 5)
 	case "rvline", "rvstraight":
 		line(-8, 0, 8, 0)
+	case "rvarrowdash":
+		line(-8, 0, -5.5, 0)
+		line(-2.5, 0, 0, 0)
+		line(3, 0, 8, 0)
+		line(3, -5, 8, 0, 3, 5)
+	case "rvlinedash":
+		line(-8, 0, -5.5, 0)
+		line(-1.25, 0, 1.25, 0)
+		line(5.5, 0, 8, 0)
+	case "rvsmooth", "rvsmoothdash":
+		// Freehand wave; the dashed variant draws three pieces of the same wave.
+		wave := func(t float64) (float64, float64) {
+			u := 1 - t
+			return u*u*u*-8 + 3*u*u*t*-3 + 3*u*t*t*3 + t*t*t*8, u*u*u*4 + 3*u*u*t*-9 + 3*u*t*t*9 + t*t*t*-4
+		}
+		piece := func(t0, t1 float64) {
+			var v []float64
+			for i := 0; i <= 12; i++ {
+				px, py := wave(t0 + (t1-t0)*float64(i)/12)
+				v = append(v, px, py)
+			}
+			line(v...)
+		}
+		if name == "rvsmoothdash" {
+			piece(0, .24)
+			piece(.38, .62)
+			piece(.76, 1)
+		} else {
+			piece(0, 1)
+		}
 	case "rvreverse":
 		line(-8, -3, 8, -3, 4, -7)
 		line(8, 3, -8, 3, -4, 7)
@@ -306,6 +336,23 @@ func overlayGDIPlus(dc uintptr, p *pixels, r rectF, d *reviewDoc) bool {
 		call(gdip, "GdipSetPenLineJoin", pen, 2)
 		call(gdip, "GdipSetPenStartCap", pen, 2)
 		call(gdip, "GdipSetPenEndCap", pen, 2)
+		dash := func(on bool) {
+			if !m.Dash {
+				return
+			}
+			if on {
+				pattern := new([2]float32)
+				*pattern = reviewDashPattern
+				if m.Kind == "line" || m.Kind == "arrow" {
+					*pattern = fitDash(shaftLength(m), m.Width)
+				}
+				call(gdip, "GdipSetPenDashCap197819", pen, 2)
+				call(gdip, "GdipSetPenDashArray", pen, uintptr(unsafe.Pointer(&pattern[0])), 2)
+				runtime.KeepAlive(pattern)
+			} else {
+				call(gdip, "GdipSetPenDashStyle", pen, 0)
+			}
+		}
 		line := func(ps ...reviewPoint) {
 			a := make([]iconPoint, len(ps))
 			for i, q := range ps {
@@ -413,6 +460,14 @@ func overlayGDIPlus(dc uintptr, p *pixels, r rectF, d *reviewDoc) bool {
 		case "pen":
 			if len(m.Points) == 1 {
 				ellipse(a.X, a.Y, m.Width/2, m.Width/2, true, argb(m.Color))
+			} else if m.Dash {
+				dash(true)
+				bez := []iconPoint{conv(m.Points[0])}
+				for _, q := range smoothSegments(m.Points) {
+					bez = append(bez, conv(q.C1), conv(q.C2), conv(q.End))
+				}
+				call(gdip, "GdipDrawBeziers", gr, pen, ptr(&bez[0]), uintptr(len(bez)))
+				runtime.KeepAlive(bez)
 			} else {
 				outline := cachedInk(m)
 				if len(outline) > 2 {
@@ -445,8 +500,10 @@ func overlayGDIPlus(dc uintptr, p *pixels, r rectF, d *reviewDoc) bool {
 				}
 			}
 		case "line":
+			dash(true)
 			line(a, b)
 		case "arrow":
+			dash(true)
 			if len(m.Points) == 3 {
 				q := arrowBezier(m.Points)
 				pts := []iconPoint{conv(a), conv(q.C1), conv(q.C2), conv(q.End)}
@@ -455,6 +512,7 @@ func overlayGDIPlus(dc uintptr, p *pixels, r rectF, d *reviewDoc) bool {
 			} else {
 				line(a, b)
 			}
+			dash(false) // arrowheads stay solid
 			for _, g := range arrowTips(m) {
 				if g.Radius > 0 {
 					ellipse(g.Center.X, g.Center.Y, g.Radius, g.Radius, g.Fill, argb(m.Color))

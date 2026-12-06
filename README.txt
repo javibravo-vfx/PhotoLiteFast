@@ -1,3 +1,9 @@
+V0.41.7 — DASHED LINES, DASHED ARROWS AND SMOOTH FREEHAND
+- Review: new Dashed arrow (Shift+A) and Dashed line (Shift+L) tools, placed below Arrow and Line. Dashes scale with the stroke width, always start and end with a dash, and arrowheads stay solid. Curved dashed arrows are supported.
+- Review: new Smooth freehand (S) and Smooth dashed freehand (Shift+S) tools. A light stabilizer ignores hand jitter while drawing, and the stroke becomes a clean curve on release.
+- Dashed and smooth annotations are saved in the review file and work with selection, move, resize, eraser, undo, copy and export.
+- Refined app icon: wider photo frame, VFX Explorer proportions for the peak, sun and pencil. Outline widths unchanged.
+
 V0.41.6 — REFINED APP ICON
 - Widen the photo frame to the VFX Explorer folder width and rebalance the landscape, sun and pencil inside it.
 - Redraw the smaller mountain with symmetric slopes. Outline widths are unchanged. No changes to the viewer or image decoding.
@@ -189,8 +195,12 @@ REVIEW
 M or Review button: enter/exit the floating editor (off by default).
 Saved reviews are shown automatically as a read-only overlay; Shift+M hides/shows
 annotations without entering the editor. Right-click: Auto-show saved reviews.
-Centered tools: H Hand, V Selection, R Rectangle, O Ellipse, A Arrow, L Line,
-B Freehand, T Text, N Numbered note, X Eraser (drag to erase; one undo step).
+Centered tools: H Hand, V Selection, R Rectangle, O Ellipse, A Arrow,
+Shift+A Dashed arrow, L Line, Shift+L Dashed line, B Freehand, S Smooth freehand,
+Shift+S Smooth dashed freehand, T Text, N Numbered note, X Eraser (drag to erase;
+one undo step). Smooth freehand trails the cursor slightly to ignore hand jitter
+and is turned into a clean curve on release. Dashed lines and arrows always start
+and end with a dash; arrowheads stay solid.
 Middle button or Space+left drag pans in Review. Wheel still zooms.
 Select an annotation to move it, drag four corner handles to resize it,
 or drag line/arrow endpoints. Shift preserves aspect ratio for corner resizing,

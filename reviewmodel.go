@@ -21,6 +21,8 @@ type mark struct {
 	Number     int    `json:"number,omitempty"`
 	StartTip   string `json:"start_tip,omitempty"`
 	EndTip     string `json:"end_tip,omitempty"`
+	Dash       bool   `json:"dash,omitempty"`   // dashed stroke (line, arrow shaft, freehand)
+	Smooth     bool   `json:"smooth,omitempty"` // freehand stroke drawn with smoothing
 	ink        []reviewPoint
 	inkWidth   float64
 }
@@ -40,7 +42,7 @@ func sameMarks(a, b []mark) bool {
 	return slices.EqualFunc(a, b, func(x, y mark) bool {
 		return x.Kind == y.Kind && x.Color == y.Color && x.Width == y.Width &&
 			x.Text == y.Text && x.FontSize == y.FontSize && x.Number == y.Number && fontFamily(x.Font) == fontFamily(y.Font) && pinStyleKey(x.PinStyle) == pinStyleKey(y.PinStyle) && x.PinFill == y.PinFill &&
-			x.StartTip == y.StartTip && x.EndTip == y.EndTip && slices.Equal(x.Points, y.Points)
+			x.StartTip == y.StartTip && x.EndTip == y.EndTip && x.Dash == y.Dash && x.Smooth == y.Smooth && slices.Equal(x.Points, y.Points)
 	})
 }
 func (d *reviewDoc) updateDirty() { d.dirty = !sameMarks(d.Marks, d.savedMarks) }
@@ -493,7 +495,7 @@ func minInk(a, b int) int {
 
 // History shares immutable ink geometry across snapshots. A live draft has no cache.
 func prepareInk(m *mark) {
-	if m.Kind == "pen" && (m.ink == nil || m.inkWidth != m.Width) {
+	if m.Kind == "pen" && !m.Dash && (m.ink == nil || m.inkWidth != m.Width) {
 		m.ink = inkOutline(m.Points, m.Width)
 		m.inkWidth = m.Width
 	}

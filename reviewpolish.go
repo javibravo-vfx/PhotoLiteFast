@@ -214,3 +214,151 @@ func pinFillColor(m mark) (bg, fg uint32, opacity float32) {
 	}
 	return 0x171717, pinTextColor(0x171717), .92
 }
+
+// Toolbar tools that create a variant of a base annotation kind. The variant
+// is stored as flags on the mark, so selection, editing, erasing and export
+// keep working exactly as for the base kind.
+func toolMark(tool string) (kind string, dash, smooth bool) {
+	switch tool {
+	case "arrowdash":
+		return "arrow", true, false
+	case "linedash":
+		return "line", true, false
+	case "smooth":
+		return "pen", false, true
+	case "smoothdash":
+		return "pen", true, true
+	}
+	return tool, false, false
+}
+func toolKind(tool string) string { k, _, _ := toolMark(tool); return k }
+
+// Dash pattern in stroke widths. Dashes use round caps, which add one stroke
+// width to every dash: visible dashes are 2.6 widths long with 2.2-width gaps.
+var reviewDashPattern = [2]float32{1.6, 3.2}
+
+// steadyInk is a "lazy brush" stabilizer: the ink trails the cursor on a
+// string of the given length, so hand jitter shorter than the string never
+// reaches the stroke.
+func steadyInk(ink, cursor reviewPoint, radius float64) (reviewPoint, bool) {
+	dx, dy := cursor.X-ink.X, cursor.Y-ink.Y
+	l := math.Hypot(dx, dy)
+	if l <= radius || l == 0 {
+		return ink, false
+	}
+	k := (l - radius) / l
+	return reviewPoint{ink.X + dx*k, ink.Y + dy*k}, true
+}
+
+// smoothInk turns a freehand stroke into a clean curve: resample at an even
+// spacing, low-pass it with a few binomial passes (endpoints stay fixed) and
+// drop points that no longer add shape. step is the minimum spacing in image
+// units (about two screen pixels).
+func smoothInk(p []reviewPoint, w, step float64) []reviewPoint {
+	if len(p) < 3 {
+		return p
+	}
+	step = math.Max(step, w*.5)
+	if step <= 0 {
+		return p
+	}
+	// Even resampling along the polyline.
+	q := []reviewPoint{p[0]}
+	carry := 0.0
+	for i := 1; i < len(p); i++ {
+		a, b := p[i-1], p[i]
+		seg := math.Hypot(b.X-a.X, b.Y-a.Y)
+		for seg > 0 && carry+seg >= step {
+			t := (step - carry) / seg
+			a = reviewPoint{a.X + (b.X-a.X)*t, a.Y + (b.Y-a.Y)*t}
+			q = append(q, a)
+			seg = math.Hypot(b.X-a.X, b.Y-a.Y)
+			carry = 0
+		}
+		carry += seg
+	}
+	if last := p[len(p)-1]; q[len(q)-1] != last {
+		q = append(q, last)
+	}
+	if len(q) < 3 {
+		return q
+	}
+	// Binomial low-pass; more passes on longer strokes, bounded for speed.
+	passes := min(8, max(2, len(q)/6))
+	tmp := make([]reviewPoint, len(q))
+	for n := 0; n < passes; n++ {
+		tmp[0], tmp[len(q)-1] = q[0], q[len(q)-1]
+		for i := 1; i < len(q)-1; i++ {
+			tmp[i] = reviewPoint{(q[i-1].X + 2*q[i].X + q[i+1].X) / 4, (q[i-1].Y + 2*q[i].Y + q[i+1].Y) / 4}
+		}
+		q, tmp = tmp, q
+	}
+	// Ramer–Douglas–Peucker with a sub-pixel tolerance keeps curves round.
+	tol := math.Max(step*.12, w*.04)
+	keep := make([]bool, len(q))
+	keep[0], keep[len(q)-1] = true, true
+	var rdp func(a, b int)
+	rdp = func(a, b int) {
+		far, best := -1, tol
+		for i := a + 1; i < b; i++ {
+			if d := segmentDistance(q[i], q[a], q[b]); d > best {
+				far, best = i, d
+			}
+		}
+		if far >= 0 {
+			keep[far] = true
+			rdp(a, far)
+			rdp(far, b)
+		}
+	}
+	rdp(0, len(q)-1)
+	out := make([]reviewPoint, 0, len(q))
+	for i, v := range q {
+		if keep[i] {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// fitDash stretches reviewDashPattern slightly so a dashed line or arrow
+// shaft of the given length both starts and ends with a dash (never a gap
+// next to the arrowhead). Values are in stroke widths, as Direct2D expects.
+func fitDash(length, w float64) [2]float32 {
+	d, g := float64(reviewDashPattern[0]), float64(reviewDashPattern[1])
+	if w <= 0 || length <= 0 {
+		return reviewDashPattern
+	}
+	units := length / w
+	n := math.Round((units - d) / (d + g))
+	if n < 1 {
+		return reviewDashPattern
+	}
+	k := units / (n*(d+g) + d)
+	return [2]float32{float32(d * k), float32(g * k)}
+}
+
+// shaftLength is the drawn length of a line or arrow shaft (curved arrows
+// are measured along their Bézier).
+func shaftLength(m mark) float64 {
+	if len(m.Points) < 2 {
+		return 0
+	}
+	if m.Kind == "arrow" && len(m.Points) == 3 {
+		q := arrowBezier(m.Points)
+		p0 := m.Points[0]
+		at := func(t float64) reviewPoint {
+			u := 1 - t
+			return reviewPoint{u*u*u*p0.X + 3*u*u*t*q.C1.X + 3*u*t*t*q.C2.X + t*t*t*q.End.X, u*u*u*p0.Y + 3*u*u*t*q.C1.Y + 3*u*t*t*q.C2.Y + t*t*t*q.End.Y}
+		}
+		l, prev := 0.0, p0
+		for i := 1; i <= 48; i++ {
+			p := at(float64(i) / 48)
+			l += math.Hypot(p.X-prev.X, p.Y-prev.Y)
+			prev = p
+		}
+		return l
+	}
+	a, b := m.Points[0], m.Points[len(m.Points)-1]
+	return math.Hypot(b.X-a.X, b.Y-a.Y)
+}
