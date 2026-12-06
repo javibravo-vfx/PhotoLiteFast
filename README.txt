@@ -1,3 +1,7 @@
+V0.41.4 — AUTOMATIC UPDATE BACKUP CLEANUP
+- Retain only the latest successful update backup for manual recovery; automatically remove older completed backups after a successful restart or in the background after startup.
+- Preserve incomplete updates, unknown or redirected files, preferences and review data. Cleanup never blocks initial window painting and does not change the update rollback policy.
+
 V0.41.3 — SIMPLIFIED APP ICON
 - Refine the app icon with a single rounded cyan photo frame, gold landscape and transparent pencil cutout. Remove the outer focus markers for improved legibility at taskbar sizes.
 - Match the VFX Explorer frame stroke and corner geometry. No changes to the viewer or image decoding.

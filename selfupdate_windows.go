@@ -33,6 +33,7 @@ type updateResult struct {
 	prefs *updatePrefs
 }
 var updaterBusy, updaterDownloading, updaterPrefsReady bool
+var updaterBackupCleanupStarted bool
 var updaterPrefs updatePrefs
 var updaterResults chan updateResult
 
@@ -199,7 +200,8 @@ func runPortableUpdate(args []string) {
 		restartUpdatedViewer(dest,args[3],"")
 		return
 	}
-	// Keep backup for manual recovery. Clean the download and extracted data.
+	// Keep the current backup for manual recovery. The restarted viewer prunes
+	// older completed backups after the helper has exited.
 	_ = os.Remove(archive);_ = os.RemoveAll(filepath.Join(stage,"new"));_ = os.RemoveAll(source)
 	if e=restartUpdatedViewer(dest,args[3],filepath.Base(stage));e!=nil{
 		r:=rollbackUpdate(dest,backup,moves)
@@ -218,14 +220,29 @@ func restartUpdatedViewer(dest,imagePath,cleanupStage string) error {
 	return nil
 }
 func cleanupUpdateHelper(stageName string) {
-	if filepath.Base(stageName)!=stageName || !strings.HasPrefix(stageName,".PhotoLiteFast-update-"){return}
+	if filepath.Base(stageName)!=stageName || !updateStagePattern.MatchString(stageName){return}
 	exe,e:=os.Executable();if e!=nil{return}
 	stage:=filepath.Join(filepath.Dir(exe),stageName)
 	if safeUpdateDestination(stage)!=nil{return}
 	helper:=filepath.Join(stage,"update-helper.exe")
-	// The helper may still be exiting; retain the backup directory itself.
+	// The helper may still be exiting. Keep its backup, then prune older ones.
 	for i:=0;i<20;i++ {
-		if e=os.Remove(helper);e==nil||os.IsNotExist(e){return}
+		if safeUpdateDestination(helper)!=nil{return}
+		if e=os.Remove(helper);e==nil||os.IsNotExist(e){
+			_ = pruneCompletedUpdateBackups(filepath.Dir(exe),stageName,safeUpdateDestination)
+			return
+		}
 		time.Sleep(250*time.Millisecond)
 	}
+}
+
+// Called once from the existing delayed update timer, never during startup
+// or on the UI thread. Also migrates accumulated backups from older versions.
+func startBackupCleanup() {
+	if updaterBackupCleanupStarted {return}
+	updaterBackupCleanupStarted=true
+	go func(){
+		exe,e:=os.Executable();if e!=nil||!strings.EqualFold(filepath.Base(exe),"PhotoLiteFast.exe"){return}
+		_ = pruneCompletedUpdateBackups(filepath.Dir(exe),"",safeUpdateDestination)
+	}()
 }
