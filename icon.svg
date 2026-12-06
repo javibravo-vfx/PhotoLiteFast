@@ -1,13 +1,29 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 100 100">
- <g fill="none" stroke="#16C8EC" stroke-linecap="round" stroke-linejoin="round">
-  <path stroke-width="5.1" d="M5 20V11Q5 5 11 5H23 M77 5H89Q95 5 95 11V20 M95 80V89Q95 95 89 95H77 M23 95H11Q5 95 5 89V80"/>
-  <path stroke-width="3.5" d="M83 48V29Q83 19 73 19H23Q13 19 13 29V72Q13 82 23 82H73Q83 82 83 72V68"/>
-  <path stroke-width="4.1" d="M76 51V30Q76 26 72 26H24Q20 26 20 30V71Q20 75 24 75H68"/>
- </g>
- <g fill="#16C8EC">
-  <path d="M20 65L38 45Q40 43 42 45L55 59L63 51Q65 49 67 51L75 59L64 70H20Z"/>
-  <circle cx="63" cy="38" r="6"/>
-  <path fill-rule="evenodd" d="M65 80L68 67L89 46Q91 44 93 46L99 52Q101 54 99 56L78 77L65 80Z M71 72L76 75L94 57L88 51L71 68Z"/>
- </g>
- <path d="M86 52L94 60" stroke="#16C8EC" stroke-width="3.3" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 100 100">
+  <title>Photo Lite Fast — approved 02D</title>
+  <defs>
+    <!-- The outline is 3.8 units; the cutout extends exactly 3.8 units
+         outside it (11.4 = 3.8 + 2 * 3.8). The body remains transparent. -->
+    <mask id="pencil-cutout" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="0" y="0" width="100" height="100">
+      <rect width="100" height="100" fill="white"/>
+      <g transform="translate(60 87.4) rotate(-45)">
+        <path d="M0 0 L11 -6 H37 Q40 -6 40 -3 V3 Q40 6 37 6 H11 Z"
+              fill="black" stroke="black" stroke-width="11.4" stroke-linejoin="round"/>
+      </g>
+    </mask>
+  </defs>
+  <!-- Common family: 15/256 canvas stroke, VFX Explorer's exact outer bounds
+       and corner radius; the marker legs retain the original 13 x 11 units. -->
+  <path d="M3.3297 21.6297 V16.6297 Q3.3297 10.6297 9.3297 10.6297 H16.3297 M83.6703 10.6297 H90.6703 Q96.6703 10.6297 96.6703 16.6297 V21.6297 M96.6703 82.6703 V87.6703 Q96.6703 93.6703 90.6703 93.6703 H83.6703 M16.3297 93.6703 H9.3297 Q3.3297 93.6703 3.3297 87.6703 V82.6703"
+        fill="none" stroke="#16C8EC" stroke-width="5.859375" stroke-linecap="round" stroke-linejoin="round"/>
+  <g mask="url(#pencil-cutout)">
+    <path d="M22 28.15 H78 V77.15 H22 Z"
+          fill="none" stroke="#16C8EC" stroke-width="5.859375" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M27 70 L41 47 Q42.5 45 44 47 L56 62 L62 55 Q63 54 64.5 56 L73 68 V70 Z" fill="#F4C443"/>
+    <circle cx="65" cy="39.5" r="5.5" fill="#F4C443"/>
+  </g>
+  <g transform="translate(60 87.4) rotate(-45)">
+    <path d="M0 0 L11 -6 H37 Q40 -6 40 -3 V3 Q40 6 37 6 H11 Z"
+          fill="none" stroke="#16C8EC" stroke-width="3.8" stroke-linejoin="round"/>
+    <path d="M0 0 L11 -6 V6 Z M31 -6 H37 Q40 -6 40 -3 V3 Q40 6 37 6 H31 Z" fill="#16C8EC"/>
+  </g>
 </svg>

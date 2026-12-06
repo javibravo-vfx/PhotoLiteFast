@@ -1,29 +1,58 @@
-# Build multi-resolution Windows icon resources from the approved PNG.
-import io, struct, subprocess
+"""Regenerate the approved vector icon and Windows icon group.
+
+Requires Inkscape (CLI) for authoring only; existing build_resources.py
+compiles the committed PNGs into Windows resources without Inkscape.
+"""
+import shutil
+import struct
+import subprocess
 from pathlib import Path
-from PIL import Image
-im=Image.open('icon.png').convert('RGBA')
-# At 16px the double frame would merge; use an optically simplified variant.
-small=Image.open('icon_small.png').convert('RGBA') if Path('icon_small.png').exists() else im
-sizes=[16,24,32,48,64,128,256]
-blobs=[]
-for size in sizes:
-    b=io.BytesIO(); (small if size == 16 else im).resize((size,size), Image.Resampling.LANCZOS).save(b,format='PNG',optimize=True)
-    blobs.append(b.getvalue()); Path(f'icon{size}.png').write_bytes(blobs[-1])
-header=struct.pack('<HHH',0,1,len(sizes)); group=bytearray(header); ico=bytearray(header); offset=6+16*len(sizes)
-for i,(s,b) in enumerate(zip(sizes,blobs),1):
-    d=s%256; entry=struct.pack('<BBBBHHI',d,d,0,0,1,32,len(b)); group+=entry+struct.pack('<H',i); ico+=entry+struct.pack('<I',offset); offset+=len(b)
-Path('group.bin').write_bytes(group); Path('FotosLite.ico').write_bytes(ico+b''.join(blobs))
-asm=['.section .rsrc,"dr"','root:', '.long 0,0','.short 0,0,0,3']
-for kind,name in [(3,'icon'),(14,'group'),(24,'manifest')]: asm += [f'.long {kind}',f'.long ({name}_type-root)|0x80000000']
-for name,ids in [('icon',list(range(1,len(sizes)+1))),('group',[1]),('manifest',[1])]:
-    asm += [f'{name}_type:', '.long 0,0',f'.short 0,0,0,{len(ids)}']
-    for i in ids: asm += [f'.long {i}',f'.long ({name}{i}_lang-root)|0x80000000']
-    for i in ids:
-        k=f'{name}{i}'; asm += [f'{k}_lang:', '.long 0,0','.short 0,0,0,1','.long 1033',f'.long {k}_entry-root']
-    for i in ids:
-        k=f'{name}{i}'; asm += [f'{k}_entry:',f'.long root@IMGREL + ({k}_data-root)',f'.long {k}_end-{k}_data','.long 0,0']
-for k,path in [(f'icon{i}',f'icon{s}.png') for i,s in enumerate(sizes,1)]+[('group1','group.bin'),('manifest1','app.manifest')]:
-    asm += ['.p2align 2',f'{k}_data:',f'.incbin "{path}"',f'{k}_end:']
-Path('resource.asm').write_text('\n'.join(asm)+'\n')
-subprocess.run(['clang','--target=x86_64-w64-windows-gnu','-c','resource.asm','-o','resource.syso'],check=True)
+
+ROOT = Path(__file__).resolve().parent
+SIZES = (16, 24, 32, 48, 64, 128, 256)
+
+
+def render(inkscape, size, destination):
+    subprocess.run([
+        inkscape, str(ROOT / 'icon.svg'), '--export-area-page',
+        f'--export-width={size}', f'--export-height={size}',
+        '--export-background-opacity=0', f'--export-filename={destination}',
+    ], check=True)
+    data = destination.read_bytes()
+    if data[:8] != b'\x89PNG\r\n\x1a\n' or struct.unpack_from('>II', data, 16) != (size, size):
+        raise ValueError(f'Unexpected PNG dimensions: {destination}')
+    if data[25] != 6:
+        raise ValueError(f'Expected RGBA PNG: {destination}')
+    return data
+
+
+def main():
+    inkscape = shutil.which('inkscape')
+    if not inkscape:
+        raise SystemExit('Inkscape CLI is required to regenerate icons; use scripts/build_resources.py for normal builds.')
+    render(inkscape, 1024, ROOT / 'icon.png')
+    # Keep the historical small source/preview synchronized. The new single
+    # frame is suitable for all sizes; no separate design is needed at 16px.
+    shutil.copyfile(ROOT / 'icon.svg', ROOT / 'icon_small.svg')
+    render(inkscape, 512, ROOT / 'icon_small.png')
+
+    blobs = [render(inkscape, size, ROOT / f'icon{size}.png') for size in SIZES]
+    header = struct.pack('<HHH', 0, 1, len(SIZES))
+    group = bytearray(header)
+    ico = bytearray(header)
+    offset = 6 + 16 * len(SIZES)
+    for i, (size, data) in enumerate(zip(SIZES, blobs), 1):
+        dimension = size % 256
+        entry = struct.pack('<BBBBHHI', dimension, dimension, 0, 0, 1, 32, len(data))
+        group += entry + struct.pack('<H', i)
+        ico += entry + struct.pack('<I', offset)
+        offset += len(data)
+
+    (ROOT / 'group.bin').write_bytes(group)
+    (ROOT / 'FotosLite.ico').write_bytes(ico + b''.join(blobs))
+    # Preserve the manifest/version resource assembly; build_resources.py
+    # regenerates the .syso separately using the current VERSION.
+
+
+if __name__ == '__main__':
+    main()

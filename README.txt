@@ -1,3 +1,7 @@
+V0.41.2 — NEW APP ICON
+- Updated the Photo Lite Fast icon to the approved cyan and gold design, matching the VFX Explorer and 3D Lite Fast family.
+- Regenerated transparent Windows icon resources at 16, 24, 32, 48, 64, 128 and 256 pixels. No changes to viewer functionality or performance.
+
 V0.41.1 — FASTER IMAGE OPENING AND ESC TO CLOSE
 - Start PNG/JPEG decoding while the native window initializes or when dropped onto the empty viewer, avoiding redundant synchronous path checks.
 - Prepare the graphics target in parallel with decoding and avoid flashing the loading label for quick drops across image formats.
