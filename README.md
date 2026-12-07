@@ -3,16 +3,32 @@
   <h1>Photo Lite Fast</h1>
   <p><strong>A fast, native image viewer with VFX review tools for Windows.</strong></p>
   <p>Browse. Inspect. Annotate. Share.</p>
-  <a href="https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest"><img src="https://img.shields.io/github/v/release/javibravo-vfx/PhotoLiteFast?style=flat-square&color=00a9c7&label=Download" alt="Download latest release"></a>
+  <a href="https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v0.42.0/PhotoLiteFast_0.42.0_Windows_x64_Portable.zip"><img src="https://img.shields.io/github/v/release/javibravo-vfx/PhotoLiteFast?style=flat-square&color=00a9c7&label=Download" alt="Download latest release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011%20x64-0078D4?style=flat-square" alt="Windows 10/11 x64">
   <img src="https://img.shields.io/badge/Portable-No%20installation-555555?style=flat-square" alt="Portable">
   <a href="https://github.com/javibravo-vfx/PhotoLiteFast/actions/workflows/build.yml"><img src="https://github.com/javibravo-vfx/PhotoLiteFast/actions/workflows/build.yml/badge.svg" alt="Build Windows"></a>
-  <p><strong><a href="https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest">Download for Windows</a></strong> · <a href="#review-mode">Review Mode</a> · <a href="#hdr--exr">HDR &amp; EXR</a> · <a href="#keyboard-shortcuts">Shortcuts</a></p>
+  <p><strong><a href="https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v0.42.0/PhotoLiteFast_0.42.0_Windows_x64_Portable.zip">Download ZIP for Windows</a></strong> · <a href="#review-mode">Review Mode</a> · <a href="#hdr--exr">HDR &amp; EXR</a> · <a href="#keyboard-shortcuts">Shortcuts</a></p>
 </div>
 
 ---
 
 Photo Lite Fast is a lightweight, portable viewer built for everyday image browsing and visual effects workflows. It combines native Windows rendering, floating-point image inspection and editable on-image annotations in a compact application.
+
+## Download
+
+| Platform | Direct download |
+| :--- | :--- |
+| **Windows 10 / 11 (64-bit)** | **[Photo Lite Fast — Portable ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v0.42.0/PhotoLiteFast_0.42.0_Windows_x64_Portable.zip)** |
+
+1. Click the ZIP link above to download the latest stable version.
+2. Extract the ZIP. It contains a single `PhotoLiteFast` folder.
+3. Run `PhotoLiteFast/PhotoLiteFast.exe`.
+
+No installer required. Keep the OpenEXR DLLs alongside the executable. To update, merge the new `PhotoLiteFast` folder with your existing application folder. The executable filename stays the same across versions.
+
+[Release notes and previous versions](https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest).
+
+**Versioning:** Starting with 0.36.0, Photo Lite Fast uses [Semantic Versioning](https://semver.org/). It succeeds the legacy 35.0 development release; previous tags remain in the release history.
 
 <!-- screenshot-gallery:start -->
 
@@ -35,18 +51,6 @@ Photo Lite Fast is a lightweight, portable viewer built for everyday image brows
 <sub>Actual Windows application screenshots using an original procedural demo scene.</sub>
 
 <!-- screenshot-gallery:end -->
-
-## Download
-
-**[Latest release — Windows 10/11 x64 Portable](https://github.com/javibravo-vfx/PhotoLiteFast/releases/latest)**
-
-1. Download `PhotoLiteFast_<version>_Windows_x64_Portable.zip` from the release assets.
-2. Extract the ZIP. It contains a single `PhotoLiteFast` folder.
-3. Run `PhotoLiteFast/PhotoLiteFast.exe`.
-
-No installer required. Keep the OpenEXR DLLs alongside the executable. To update, merge the new `PhotoLiteFast` folder with your existing application folder. The executable filename stays the same across versions.
-
-**Versioning:** Starting with 0.36.0, Photo Lite Fast uses [Semantic Versioning](https://semver.org/). It succeeds the legacy 35.0 development release; previous tags remain in the release history.
 
 ## Image viewer
 
