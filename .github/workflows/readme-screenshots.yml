@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/readme-screenshots.yml'
       - 'scripts/capture_readme.py'
+      - 'docs/demo/observatory.jpg'
   workflow_dispatch:
 
 permissions:
@@ -25,55 +26,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v35.0 --pattern 'PhotoLiteFast_35.0_Windows_x64_Portable.zip' --dir .
+          gh release download --pattern 'PhotoLiteFast_*_Windows_x64_Portable.zip' --dir .
           if ($LASTEXITCODE -ne 0) { throw "Release download failed" }
-          Expand-Archive PhotoLiteFast_35.0_Windows_x64_Portable.zip -DestinationPath screenshot-app -Force
-          python -m pip install numpy==2.2.6 Pillow==11.3.0 OpenEXR==3.5.2
+          $zip = Get-ChildItem -File -Filter 'PhotoLiteFast_*_Windows_x64_Portable.zip' | Select-Object -First 1
+          if (-not $zip) { throw "Portable ZIP missing" }
+          Expand-Archive $zip.FullName -DestinationPath screenshot-app -Force
+          python -m pip install numpy==2.2.6 Pillow==11.3.0
           if ($LASTEXITCODE -ne 0) { throw "Demo dependencies failed" }
       - name: Capture actual Windows viewer and Review Mode
         shell: pwsh
         run: |
-          python scripts/capture_readme.py screenshot-app/PhotoLiteFast.exe
+          python scripts/capture_readme.py screenshot-app/PhotoLiteFast/PhotoLiteFast.exe
           if ($LASTEXITCODE -ne 0) { throw "Actual GUI capture failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: actual-readme-screenshots
           path: docs/screenshots/
-      - name: Publish screenshot gallery to README
+      - name: Publish real screenshots
         if: github.ref == 'refs/heads/main'
         shell: bash
         run: |
           set -euo pipefail
-          python - <<'PY'
-          from pathlib import Path
-          p = Path('README.md')
-          text = p.read_text(encoding='utf-8')
-          start, end = '<!-- screenshot-gallery:start -->', '<!-- screenshot-gallery:end -->'
-          gallery = '''
-          ![Photo Lite Fast — native image viewer](docs/screenshots/viewer.jpg)
-
-          <details open>
-          <summary><strong>Review Mode — editable annotations</strong></summary>
-
-          ![Photo Lite Fast — Review Mode with curved arrows, numbered notes and text](docs/screenshots/review-mode.jpg)
-
-          </details>
-
-          <details open>
-          <summary><strong>HDR &amp; EXR — floating-point image controls</strong></summary>
-
-          ![Photo Lite Fast — EXR viewer with exposure and color controls](docs/screenshots/hdr-exr.jpg)
-
-          </details>
-
-          <sub>Actual Windows application screenshots using an original procedural demo scene.</sub>
-          '''
-          a, b = text.index(start) + len(start), text.index(end)
-          p.write_text(text[:a] + '\n' + gallery + '\n' + text[b:], encoding='utf-8')
-          PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add README.md docs/screenshots/*.jpg
+          git add docs/screenshots/viewer.jpg docs/screenshots/review-mode.jpg
           git diff --cached --quiet && exit 0
-          git commit -m "docs: add actual Windows viewer and Review Mode screenshots"
+          git commit -m "docs: refresh real Photo Lite Fast screenshots"
+          git pull --rebase origin main
           git push origin HEAD:main
