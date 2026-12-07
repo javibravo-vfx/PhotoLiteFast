@@ -25,9 +25,9 @@ Supports EXR, HDR, JPG, PNG, TIFF, BMP, DPX, Cineon, TGA, PSD, PSB, DDS and more
 
 ## Screenshots
 
-**360° HDRI · ACES Rec.709**
+**360° HDRI · 16K · ACES Rec.709**
 
-![Photo Lite Fast — interactive 360° HDRI with ACES display](docs/screenshots/hdri-mirrored-hall-rec709.jpg)
+![Photo Lite Fast — interactive 360° HDRI with ACES display](docs/screenshots/hdri-mirrored-hall-16k-rec709.jpg)
 
 *HDRI: [Mirrored Hall](https://polyhaven.com/a/mirrored_hall) by Grzegorz Wronkowski / Poly Haven (CC0).*
 
