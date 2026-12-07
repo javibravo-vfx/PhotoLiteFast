@@ -151,8 +151,8 @@ def download_hdri():
     api = "https://api.polyhaven.com/files/mirrored_hall"
     with urlopen(Request(api, headers=headers), timeout=30) as response:
         files = json.load(response)
-    print("16K source options:", files.get("16k"), flush=True)
-    variants = files.get("16k", {})
+    variants = files.get("hdri", files).get("16k", {})
+    print("16K source options:", variants, flush=True)
     for extension in ("hdr", "exr"):
         asset = variants.get(extension)
         if not asset or "url" not in asset:
