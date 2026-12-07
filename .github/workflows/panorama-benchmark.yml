@@ -37,10 +37,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Stable checkout failed" }
           python scripts/instrument_startup_baseline.py $stable
           if ($LASTEXITCODE -ne 0) { throw "Stable startup instrumentation failed" }
-          Copy-Item startup_trace_windows.go $stable
+          Copy-Item app/startup_trace_windows.go $stable
           python scripts/benchmark_panorama_windows.py --instrument $stable
           if ($LASTEXITCODE -ne 0) { throw "Stable panorama instrumentation failed" }
-          python scripts/benchmark_panorama_windows.py --instrument .
+          python scripts/benchmark_panorama_windows.py --instrument app
           if ($LASTEXITCODE -ne 0) { throw "Candidate panorama instrumentation failed" }
           Push-Location $stable
           try {
@@ -51,7 +51,7 @@ jobs:
           } finally { Pop-Location }
           python scripts/build_resources.py
           if ($LASTEXITCODE -ne 0) { throw "Candidate resources failed" }
-          go build -trimpath -ldflags="-s -w -H windowsgui" -o panorama-test.exe .
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o panorama-test.exe ./app
           if ($LASTEXITCODE -ne 0) { throw "Candidate build failed" }
       - name: Measure opening, first 360 frame and high resolution frame
         shell: pwsh

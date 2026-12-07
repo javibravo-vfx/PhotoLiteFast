@@ -20,7 +20,7 @@ jobs:
       - name: Run initial SDR policy tests
         shell: pwsh
         run: |
-          go test -run '^TestInitialSDR' -count=1 -v .
+          go test -run '^TestInitialSDR' -count=1 -v ./app
           if ($LASTEXITCODE -ne 0) { throw "Initial SDR tests failed" }
       - name: Compile stable and candidate
         shell: pwsh
@@ -42,7 +42,7 @@ jobs:
           } finally { Pop-Location }
           python scripts/build_resources.py
           if ($LASTEXITCODE -ne 0) { throw "Candidate resources failed" }
-          go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast.exe .
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast.exe ./app
           if ($LASTEXITCODE -ne 0) { throw "Candidate build failed" }
       - name: Measure opening fresh Windows processes
         shell: pwsh

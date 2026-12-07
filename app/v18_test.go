@@ -31,7 +31,7 @@ func TestColorMetadataV18(t *testing.T) {
 }
 func TestEXRMetadataTagV18(t *testing.T) {
 	// Insert a valid string attribute into an externally generated EXR header.
-	data, e := os.ReadFile(filepath.Join("tests", "fixtures", "exr0.exr"))
+	data, e := os.ReadFile(filepath.Join("..", "tests", "fixtures", "exr0.exr"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -53,7 +53,7 @@ func TestEXRMetadataTagV18(t *testing.T) {
 }
 func TestPreviewSamplesV18(t *testing.T) {
 	for _, file := range []string{"exr0.exr", "exr1.exr", "exr2.exr", "exr3.exr", "half.exr", "parallel.exr", "hdr.hdr"} {
-		path := filepath.Join("tests", "fixtures", file)
+		path := filepath.Join("..", "tests", "fixtures", file)
 		var read func(int) (*linearImage, error)
 		if file == "hdr.hdr" {
 			read = func(n int) (*linearImage, error) { return readHDR(path, n, 0, 0) }

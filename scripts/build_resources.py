@@ -25,7 +25,7 @@ def parse_version(version):
 
 
 def read_version():
-    return parse_version((ROOT / 'VERSION').read_text(encoding='ascii').strip())
+    return parse_version((ROOT / 'app' / 'VERSION').read_text(encoding='ascii').strip())
 
 
 def utf16(value):
@@ -73,15 +73,18 @@ def main():
     version, parts = read_version()
     with tempfile.TemporaryDirectory() as tmp:
         temp = Path(tmp)
-        for name in ('resource.asm', 'group.bin', *(f'icon{s}.png' for s in (16, 24, 32, 48, 64, 128, 256))):
-            shutil.copyfile(ROOT / name, temp / name)
-        template = (ROOT / 'app.manifest.in').read_text(encoding='utf-8')
+        for name in ('resource.asm', 'group.bin'):
+            shutil.copyfile(ROOT / 'resources' / name, temp / name)
+        for size in (16, 24, 32, 48, 64, 128, 256):
+            name = f'icon{size}.png'
+            shutil.copyfile(ROOT / 'assets' / name, temp / name)
+        template = (ROOT / 'resources' / 'app.manifest.in').read_text(encoding='utf-8')
         if template.count('@VERSION@') != 1:
             raise ValueError('Manifest must contain one version placeholder')
         (temp / 'app.manifest').write_text(template.replace('@VERSION@', '.'.join(map(str, parts))), encoding='utf-8')
         (temp / 'version_info.bin').write_bytes(version_info(version, parts))
         subprocess.run(['clang', '--target=x86_64-w64-windows-gnu', '-c', 'resource.asm', '-o', 'resource.syso'], cwd=temp, check=True)
-        shutil.copyfile(temp / 'resource.syso', ROOT / 'resource.syso')
+        shutil.copyfile(temp / 'resource.syso', ROOT / 'app' / 'resource_windows_amd64.syso')
     print(f'Generated Windows resources for {version}')
 
 
