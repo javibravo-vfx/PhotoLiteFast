@@ -21,7 +21,7 @@ Extract the ZIP and run `PhotoLiteFast.exe`. No installation required.
 - **Review Mode** — draw, annotate, add editable notes and export reviewed frames without modifying the original.
 - **Portable** — native Windows application with automatic update support.
 
-Supports JPG, PNG, TIFF, BMP, EXR, HDR, DPX, Cineon, TGA, PSD, PSB, DDS and more.
+Supports EXR, HDR, JPG, PNG, TIFF, BMP, DPX, Cineon, TGA, PSD, PSB, DDS and more.
 
 ## Screenshots
 

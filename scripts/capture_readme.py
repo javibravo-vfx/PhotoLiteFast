@@ -62,12 +62,12 @@ u.SetCursorPos.argtypes = [c.c_int, c.c_int]
 
 
 def download_hdri():
-    """Download a real CC0 Poly Haven environment (Greg Zaal)."""
-    target = DEMO / "kloppenheim_06.hdr"
-    for resolution in ("4k", "2k"):
-        url = f"https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/{resolution}/kloppenheim_06_{resolution}.hdr"
+    """Download a real CC0 Poly Haven environment (Grzegorz Wronkowski)."""
+    target = DEMO / "mirrored_hall.hdr"
+    for resolution in ("8k", "4k"):
+        url = f"https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/{resolution}/mirrored_hall_{resolution}.hdr"
         try:
-            with urlopen(Request(url, headers={"User-Agent": "PhotoLiteFast README demo"}), timeout=45) as response:
+            with urlopen(Request(url, headers={"User-Agent": "PhotoLiteFast README demo"}), timeout=90) as response:
                 data = response.read()
             if not data.startswith((b"#?RADIANCE", b"#?RGBE")):
                 raise ValueError("Unexpected HDR image format")
@@ -94,7 +94,7 @@ def key(vk):
     time.sleep(.12)
 
 
-def enable_panorama(hwnd):
+def select_aces_rec709(hwnd):
     # Display menu: Auto, ACES sRGB, ACES Rec.709, ...
     r = wt.RECT()
     u.GetClientRect(hwnd, c.byref(r))
@@ -104,16 +104,36 @@ def enable_panorama(hwnd):
     key(0x24)  # Home
     key(0x28)
     key(0x28)
+    key(0x28)
     key(0x0d)
     time.sleep(2)
+
+
+def enable_panorama(hwnd):
+    select_aces_rec709(hwnd)
     click(hwnd, 418, 22)
     canvas = u.FindWindowExW(hwnd, None, "FotosFastCanvas", None)
     for _ in range(60):
         if u.FindWindowExW(canvas, None, "PhotoLiteFastPanorama", None):
-            time.sleep(3)
+            time.sleep(4)
+            key(0xbd)  # wider field of view, avoiding excessive magnification
+            time.sleep(2)
             return
         time.sleep(.25)
     raise RuntimeError("360 degree panorama view did not activate")
+
+
+def enable_contact(hwnd):
+    # AOV selector shrinks to make room for the contact sheet button.
+    click(hwnd, 274, 22)
+    time.sleep(8)
+    p = wt.POINT(round(274*u.GetDpiForWindow(hwnd)/96),
+                 round(22*u.GetDpiForWindow(hwnd)/96))
+    u.ClientToScreen(hwnd, c.byref(p))
+    a = np.asarray(ImageGrab.grab(bbox=(p.x-15, p.y-14, p.x+15, p.y+14)).convert("RGB"))
+    cyan = (a[:,:,0] < 100) & (a[:,:,1] > 130) & (a[:,:,2] > 150)
+    if cyan.sum() < 15:
+        raise RuntimeError("Contact sheet icon did not activate")
 
 
 def capture(hwnd):
@@ -138,7 +158,7 @@ def capture(hwnd):
     return image
 
 
-def run(exe, filename, output, review=False, panorama=False):
+def run(exe, filename, output, review=False, panorama=False, contact=False):
     p = subprocess.Popen([str(exe), str(DEMO / filename)], cwd=exe.parent)
     try:
         hwnd = None
@@ -159,8 +179,8 @@ def run(exe, filename, output, review=False, panorama=False):
         u.SetWindowPos(hwnd, None, (sw - width) // 2, 8, width, height, 0x40)
         u.SetForegroundWindow(hwnd)
         time.sleep(5)
-        if panorama:
-            time.sleep(3)
+        if panorama or contact:
+            time.sleep(5)
         before = capture(hwnd)
         if review:
             canvas = u.FindWindowExW(hwnd, None, "FotosFastCanvas", None)
@@ -171,6 +191,8 @@ def run(exe, filename, output, review=False, panorama=False):
             time.sleep(2)
         if panorama:
             enable_panorama(hwnd)
+        if contact:
+            enable_contact(hwnd)
         image = capture(hwnd)
         a = np.asarray(image).astype(np.int16)
         if review:
@@ -179,8 +201,8 @@ def run(exe, filename, output, review=False, panorama=False):
                 raise RuntimeError("Review annotations are not visible")
             if np.abs(a - np.asarray(before).astype(np.int16)).mean() < .75:
                 raise RuntimeError("Review mode did not visibly open")
-        if panorama and np.abs(a - np.asarray(before).astype(np.int16)).mean() < 2:
-            raise RuntimeError("Panorama view did not visibly change")
+        if (panorama or contact) and np.abs(a - np.asarray(before).astype(np.int16)).mean() < 2:
+            raise RuntimeError("Feature view did not visibly change")
         image.save(OUT / output, quality=94, subsampling=0)
     finally:
         if p.poll() is None:
@@ -200,6 +222,8 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     demo()
     exe = Path(sys.argv[1]).resolve()
-    run(exe, "observatory.png", "viewer-observatory.jpg")
-    run(exe, "observatory_review.png", "review-observatory.jpg", review=True)
-    run(exe, download_hdri(), "hdri-360-aces.jpg", panorama=True)
+    if "--all" in sys.argv:
+        run(exe, "observatory.png", "viewer-observatory.jpg")
+        run(exe, "observatory_review.png", "review-observatory.jpg", review=True)
+    run(exe, download_hdri(), "hdri-mirrored-hall-rec709.jpg", panorama=True)
+    run(exe, "studio_aovs.exr", "exr-contact-sheet.jpg", contact=True)
