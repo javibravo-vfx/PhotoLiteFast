@@ -25,6 +25,12 @@ Supports JPG, PNG, TIFF, BMP, EXR, HDR, DPX, Cineon, TGA, PSD, PSB, DDS and more
 
 ## Screenshots
 
+**360° HDRI · ACES sRGB**
+
+![Photo Lite Fast — interactive 360° HDRI with ACES display](docs/screenshots/hdri-360-aces.jpg)
+
+*HDRI: [Kloppenheim 06](https://polyhaven.com/a/kloppenheim_06) by Greg Zaal / Poly Haven (CC0).*
+
 ![Photo Lite Fast — native Windows viewer](docs/screenshots/viewer-observatory.jpg)
 
 ![Photo Lite Fast — editable VFX Review Mode](docs/screenshots/review-observatory.jpg)
