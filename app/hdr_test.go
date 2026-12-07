@@ -101,7 +101,7 @@ func TestRawPreview(t *testing.T) {
 func TestExternalEXRFixtures(t *testing.T) {
 	dir := os.Getenv("PHOTO_EXR_FIXTURES")
 	if dir == "" {
-		dir = filepath.Join("tests", "fixtures")
+		dir = filepath.Join("..", "tests", "fixtures")
 	}
 	for _, file := range []string{"exr0.exr", "exr1.exr", "exr2.exr", "exr3.exr", "half.exr"} {
 		l, e := readEXR(filepath.Join(dir, file), 0, 0, 0, "")

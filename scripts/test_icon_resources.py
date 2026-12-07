@@ -9,15 +9,15 @@ SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 class IconResourcesTest(unittest.TestCase):
     def test_icon_group_and_ico(self):
-        group = (ROOT / 'group.bin').read_bytes()
-        ico = (ROOT / 'FotosLite.ico').read_bytes()
+        group = (ROOT / 'resources' / 'group.bin').read_bytes()
+        ico = (ROOT / 'assets' / 'FotosLite.ico').read_bytes()
         self.assertEqual(struct.unpack_from('<HHH', group), (0, 1, len(SIZES)))
         self.assertEqual(struct.unpack_from('<HHH', ico), (0, 1, len(SIZES)))
         self.assertEqual(len(group), 6 + 14 * len(SIZES))
         expected_offset = 6 + 16 * len(SIZES)
         for index, size in enumerate(SIZES):
             with self.subTest(size=size):
-                data = (ROOT / f'icon{size}.png').read_bytes()
+                data = (ROOT / 'assets' / f'icon{size}.png').read_bytes()
                 self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
                 self.assertEqual(struct.unpack_from('>II', data, 16), (size, size))
                 self.assertEqual(data[25], 6)  # RGBA

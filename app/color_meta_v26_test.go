@@ -66,7 +66,7 @@ func TestMetadataPriorityV26(t *testing.T) {
 // Header parsing regression using a real existing EXR header. Pixel offsets
 // are not read here; the Windows integration test below reads actual pixels.
 func TestEXRHeaderColorV26(t *testing.T) {
-	data,e:=os.ReadFile(filepath.Join("tests","fixtures","exr0.exr"))
+	data,e:=os.ReadFile(filepath.Join("..","tests","fixtures","exr0.exr"))
 	if e!=nil { t.Fatal(e) }
 	attr:=func(name,typ string,v []byte) []byte {
 		b:=[]byte(name+"\x00"+typ+"\x00")

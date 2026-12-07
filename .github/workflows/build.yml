@@ -30,7 +30,8 @@ jobs:
             body=$(gh release view "$tag" --json body --jq .body)
             # Do not overwrite manually curated notes.
             [[ "$body" == "## Download — Windows 10/11 x64"* ]] || continue
-            if git show "$tag:README.txt" > /tmp/release-readme.txt &&
+            if { git show "$tag:docs/README.txt" > /tmp/release-readme.txt 2>/dev/null ||
+                 git show "$tag:README.txt" > /tmp/release-readme.txt; } &&
               python scripts/release_notes.py "$tag" --readme /tmp/release-readme.txt --output /tmp/release-notes.md; then
               gh release edit "$tag" --notes-file /tmp/release-notes.md
             else
@@ -81,8 +82,8 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w -H windowsgui" -o "dist/PhotoLiteFast.exe" .
-          cp README.txt ACES-LICENSE.txt dist/
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o "dist/PhotoLiteFast.exe" ./app
+          cp docs/README.txt app/ACES-LICENSE.txt dist/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -109,7 +110,7 @@ jobs:
       - name: Verify network delete on Windows
         shell: pwsh
         run: |
-          go test -run 'Test(NetworkDeletePath|PermanentDelete)' -v .
+          go test -run 'Test(NetworkDeletePath|PermanentDelete)' -v ./app
           if ($LASTEXITCODE -ne 0) { throw "Delete unit tests failed" }
           $share = "PLFDelete$([Guid]::NewGuid().ToString('N').Substring(0,8))"
           $root = Join-Path $env:RUNNER_TEMP $share
@@ -131,11 +132,11 @@ jobs:
               Write-Warning "Actual SMB fixture unavailable: $_"
               Remove-Item Env:PHOTO_TEST_NETWORK_ROOT -ErrorAction SilentlyContinue
             }
-            go test -run TestNativeNetworkDelete -v .
+            go test -run TestNativeNetworkDelete -v ./app
             if ($LASTEXITCODE -ne 0) { throw "Native SMB delete test failed" }
             if ($mapped -and $env:PHOTO_TEST_NETWORK_ROOT) {
               $env:PHOTO_TEST_NETWORK_ROOT = "\\$env:COMPUTERNAME\$share"
-              go test -run TestNativeNetworkDelete -v .
+              go test -run TestNativeNetworkDelete -v ./app
               if ($LASTEXITCODE -ne 0) { throw "Native UNC delete test failed" }
             }
           } finally {
@@ -167,7 +168,7 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:APP_VERSION
-          if ($version -ne (Get-Content VERSION -Raw).Trim()) { throw "Version mismatch" }
+          if ($version -ne (Get-Content app/VERSION -Raw).Trim()) { throw "Version mismatch" }
           $tag = "v$version"
           "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
           $info = (Get-Item dist/PhotoLiteFast.exe).VersionInfo
@@ -181,7 +182,7 @@ jobs:
           }
           $info | Format-List FileVersion, ProductVersion, OriginalFilename, CompanyName, FileDescription, ProductName
           $pack = New-Item -ItemType Directory -Force portable-extended
-          Copy-Item dist/PhotoLiteFast.exe,README.txt,ACES-LICENSE.txt $pack
+          Copy-Item dist/PhotoLiteFast.exe,dist/README.txt,dist/ACES-LICENSE.txt $pack
           $dlls = Get-ChildItem "$env:RUNNER_TEMP/exr-build" -Recurse -File -Filter "*.dll" | Where-Object { $_.Name -match '^(OpenEXRCore|Imath).*\.dll$' -and $_.FullName -match '[/\\]Release[/\\]' }
           $core = @($dlls | Where-Object { $_.Name -like 'OpenEXRCore*' })
           if ($core.Count -lt 1) { throw "OpenEXRCore DLL missing" }
@@ -224,7 +225,7 @@ jobs:
           python tests/create_extended_fixtures.py
           if ($LASTEXITCODE -ne 0) { throw "Fixture generation failed" }
           $env:PHOTO_EXR_EXTENDED_FIXTURES = (Resolve-Path tests/extended-fixtures).Path
-          go test -c -o portable-extended/smoke-test.exe .
+          go test -c -o portable-extended/smoke-test.exe ./app
           if ($LASTEXITCODE -ne 0) { throw "Smoke test compilation failed" }
           & ./portable-extended/smoke-test.exe '-test.v' '-test.run=Test(PortableExtendedDecoder|CoreParallelParity|CoreBatchParity|CoreBatchMultipart|EXRAOVCache)$'
           if ($LASTEXITCODE -ne 0) { throw "Extended decoder smoke test failed" }
@@ -241,7 +242,7 @@ jobs:
           Move-Item -LiteralPath portable-extended -Destination PhotoLiteFast
           Compress-Archive -Path PhotoLiteFast -DestinationPath $asset -CompressionLevel Optimal -Force
           # Verify the actual archive, not just the staging directory.
-          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert all(n.startswith('PhotoLiteFast/') for n in names), names; assert 'PhotoLiteFast/PhotoLiteFast.exe' in names; assert 'PhotoLiteFast/README.txt' in names; assert any(n.startswith('PhotoLiteFast/licenses/') for n in names); assert any(n.startswith('PhotoLiteFast/OpenEXRCore') and n.endswith('.dll') for n in names); assert z.testzip() is None" $asset
+          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert all(n.startswith('PhotoLiteFast/') for n in names), names; assert 'PhotoLiteFast/PhotoLiteFast.exe' in names; assert 'PhotoLiteFast/README.txt' in names; assert 'PhotoLiteFast/ACES-LICENSE.txt' in names; assert any(n.startswith('PhotoLiteFast/licenses/') for n in names); assert any(n.startswith('PhotoLiteFast/OpenEXRCore') and n.endswith('.dll') for n in names); assert z.testzip() is None" $asset
           if ($LASTEXITCODE -ne 0) { throw "Portable ZIP layout verification failed" }
 
       - uses: actions/upload-artifact@v4
@@ -270,7 +271,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Stable checkout failed" }
           python scripts/instrument_startup_baseline.py $baseline
           if ($LASTEXITCODE -ne 0) { throw "Stable instrumentation failed" }
-          Copy-Item startup_trace_windows.go $baseline
+          Copy-Item app/startup_trace_windows.go $baseline
           Push-Location $baseline
           try {
             python scripts/build_resources.py
@@ -296,7 +297,7 @@ jobs:
         shell: pwsh
         run: |
           $env:PHOTO_EXR_PERF_MATRIX = (Resolve-Path tests/perf-matrix).Path
-          go test -c -o PhotoLiteFast/matrix-test.exe .
+          go test -c -o PhotoLiteFast/matrix-test.exe ./app
           if ($LASTEXITCODE -ne 0) { throw "Matrix test compilation failed" }
           & ./PhotoLiteFast/matrix-test.exe '-test.v' '-test.run=^Test(DecoderMatrixParity|EXRAutoPolicyFallback)$'
           if ($LASTEXITCODE -ne 0) { throw "Decoder matrix parity failed" }
@@ -309,7 +310,7 @@ jobs:
           $stable = Join-Path $env:RUNNER_TEMP plf-stable
           git worktree add --detach $stable FETCH_HEAD
           if ($LASTEXITCODE -ne 0) { throw "Stable checkout failed" }
-          Copy-Item perf_matrix_windows_test.go $stable
+          Copy-Item app/perf_matrix_windows_test.go $stable
           Copy-Item PhotoLiteFast/*.dll $stable
           $report = Join-Path (Get-Location) exr-matrix-stable.txt
           Push-Location $stable

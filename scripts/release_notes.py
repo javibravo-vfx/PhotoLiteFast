@@ -35,7 +35,7 @@ def notes(source, tag):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("tag")
-    parser.add_argument("--readme", default="README.txt")
+    parser.add_argument("--readme", default=str(Path(__file__).resolve().parent.parent / "docs" / "README.txt"))
     parser.add_argument("--output", default="portable-release-notes.md")
     args = parser.parse_args()
     Path(args.output).write_text(
