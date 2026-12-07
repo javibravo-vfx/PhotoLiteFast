@@ -37,7 +37,7 @@ jobs:
   capture:
     needs: render-aovs
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -75,7 +75,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots/viewer-observatory.jpg docs/screenshots/review-observatory.jpg docs/screenshots/hdri-mirrored-hall-rec709.jpg docs/screenshots/exr-contact-sheet.jpg
+          git add docs/screenshots/viewer-observatory.jpg docs/screenshots/review-observatory.jpg docs/screenshots/hdri-mirrored-hall-16k-rec709.jpg docs/screenshots/exr-contact-sheet.jpg
           git diff --cached --quiet && exit 0
           git commit -m "docs: refresh real Photo Lite Fast screenshots"
           git pull --rebase origin main

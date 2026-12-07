@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from urllib.request import Request, urlopen
+import shutil
 
 import numpy as np
 from PIL import Image, ImageGrab
@@ -61,17 +62,87 @@ u.GetDpiForWindow.argtypes = [wt.HWND]
 u.SetCursorPos.argtypes = [c.c_int, c.c_int]
 
 
+def report_gl():
+    """Report the runner's actual system OpenGL renderer and texture limit."""
+    class PFD(c.Structure):
+        _fields_ = [
+            ("size", wt.WORD), ("version", wt.WORD), ("flags", wt.DWORD),
+            ("pixel_type", c.c_ubyte), ("color_bits", c.c_ubyte),
+            ("red_bits", c.c_ubyte), ("red_shift", c.c_ubyte),
+            ("green_bits", c.c_ubyte), ("green_shift", c.c_ubyte),
+            ("blue_bits", c.c_ubyte), ("blue_shift", c.c_ubyte),
+            ("alpha_bits", c.c_ubyte), ("alpha_shift", c.c_ubyte),
+            ("accum_bits", c.c_ubyte), ("accum_red", c.c_ubyte),
+            ("accum_green", c.c_ubyte), ("accum_blue", c.c_ubyte),
+            ("accum_alpha", c.c_ubyte), ("depth_bits", c.c_ubyte),
+            ("stencil_bits", c.c_ubyte), ("aux_buffers", c.c_ubyte),
+            ("layer_type", c.c_ubyte), ("reserved", c.c_ubyte),
+            ("layer_mask", wt.DWORD), ("visible_mask", wt.DWORD), ("damage_mask", wt.DWORD)]
+    gdi, gl = c.windll.gdi32, c.windll.opengl32
+    u.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD,
+        c.c_int, c.c_int, c.c_int, c.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, c.c_void_p]
+    u.CreateWindowExW.restype = wt.HWND
+    u.GetDC.argtypes = [wt.HWND]
+    u.GetDC.restype = wt.HDC
+    u.ReleaseDC.argtypes = [wt.HWND, wt.HDC]
+    u.DestroyWindow.argtypes = [wt.HWND]
+    gdi.ChoosePixelFormat.argtypes = [wt.HDC, c.POINTER(PFD)]
+    gdi.SetPixelFormat.argtypes = [wt.HDC, c.c_int, c.POINTER(PFD)]
+    gl.wglCreateContext.argtypes = [wt.HDC]
+    gl.wglCreateContext.restype = c.c_void_p
+    gl.wglMakeCurrent.argtypes = [wt.HDC, c.c_void_p]
+    gl.wglDeleteContext.argtypes = [c.c_void_p]
+    gl.glGetString.argtypes = [c.c_uint]
+    gl.glGetString.restype = c.c_char_p
+    gl.glGetIntegerv.argtypes = [c.c_uint, c.POINTER(c.c_int)]
+    window = u.CreateWindowExW(0, "STATIC", "GL probe", 0x80000000,
+                               0, 0, 128, 128, None, None, None, None)
+    dc, rc = None, None
+    if not window:
+        return
+    try:
+        dc = u.GetDC(window)
+        pfd = PFD(size=c.sizeof(PFD), version=1, flags=0x25, color_bits=32, depth_bits=16)
+        fmt = gdi.ChoosePixelFormat(dc, c.byref(pfd))
+        if not fmt or not gdi.SetPixelFormat(dc, fmt, c.byref(pfd)):
+            raise RuntimeError("GL probe pixel format unavailable")
+        rc = gl.wglCreateContext(dc)
+        if not rc or not gl.wglMakeCurrent(dc, rc):
+            raise RuntimeError("GL probe context unavailable")
+        limit = c.c_int()
+        gl.glGetIntegerv(0x0d33, c.byref(limit))
+        print("GL renderer:", gl.glGetString(0x1f01), "max texture:", limit.value, flush=True)
+    except Exception as exc:
+        print("GL probe:", exc, flush=True)
+    finally:
+        if rc:
+            gl.wglMakeCurrent(None, None)
+            gl.wglDeleteContext(rc)
+        if dc:
+            u.ReleaseDC(window, dc)
+        u.DestroyWindow(window)
+
+
 def download_hdri():
     """Download a real CC0 Poly Haven environment (Grzegorz Wronkowski)."""
-    target = DEMO / "mirrored_hall.hdr"
-    for resolution in ("8k", "4k"):
+    target = DEMO / "mirrored_hall_16k.hdr"
+    for resolution in ("16k",):
         url = f"https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/{resolution}/mirrored_hall_{resolution}.hdr"
         try:
-            with urlopen(Request(url, headers={"User-Agent": "PhotoLiteFast README demo"}), timeout=90) as response:
-                data = response.read()
-            if not data.startswith((b"#?RADIANCE", b"#?RGBE")):
-                raise ValueError("Unexpected HDR image format")
-            target.write_bytes(data)
+            with urlopen(Request(url, headers={"User-Agent": "PhotoLiteFast README demo"}), timeout=180) as response:
+                with target.open("wb") as out:
+                    shutil.copyfileobj(response, out, 1024 * 1024)
+            with target.open("rb") as f:
+                if not f.readline().startswith((b"#?RADIANCE", b"#?RGBE")):
+                    raise ValueError("Unexpected HDR image format")
+                for line in f:
+                    if line.startswith((b"-Y ", b"+Y ")):
+                        print("HDRI source:", line.decode().strip(), target.stat().st_size, "bytes", flush=True)
+                        if line.split()[-1] != b"16384":
+                            raise ValueError("Expected full 16K HDRI")
+                        break
+                else:
+                    raise ValueError("HDRI dimensions missing")
             return target.name
         except Exception as exc:
             print(f"HDRI download {resolution}: {exc}", flush=True)
@@ -115,9 +186,11 @@ def enable_panorama(hwnd):
     canvas = u.FindWindowExW(hwnd, None, "FotosFastCanvas", None)
     for _ in range(60):
         if u.FindWindowExW(canvas, None, "PhotoLiteFastPanorama", None):
-            time.sleep(4)
+            time.sleep(12)
             key(0xbd)  # wider field of view, avoiding excessive magnification
-            time.sleep(2)
+            # Move away from the button to reveal the HDRI metadata in the status bar.
+            u.SetCursorPos(0, 0)
+            time.sleep(3)
             return
         time.sleep(.25)
     raise RuntimeError("360 degree panorama view did not activate")
@@ -180,7 +253,7 @@ def run(exe, filename, output, review=False, panorama=False, contact=False):
         u.SetForegroundWindow(hwnd)
         time.sleep(5)
         if panorama or contact:
-            time.sleep(5)
+            time.sleep(12 if panorama else 5)
         before = capture(hwnd)
         if review:
             canvas = u.FindWindowExW(hwnd, None, "FotosFastCanvas", None)
@@ -221,9 +294,10 @@ if __name__ == "__main__":
     u.SetProcessDpiAwarenessContext(c.c_void_p(-4))
     OUT.mkdir(parents=True, exist_ok=True)
     demo()
+    report_gl()
     exe = Path(sys.argv[1]).resolve()
     if "--all" in sys.argv:
         run(exe, "observatory.png", "viewer-observatory.jpg")
         run(exe, "observatory_review.png", "review-observatory.jpg", review=True)
-    run(exe, download_hdri(), "hdri-mirrored-hall-rec709.jpg", panorama=True)
+    run(exe, download_hdri(), "hdri-mirrored-hall-16k-rec709.jpg", panorama=True)
     run(exe, "studio_aovs.exr", "exr-contact-sheet.jpg", contact=True)
