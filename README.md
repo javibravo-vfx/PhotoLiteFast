@@ -12,6 +12,10 @@
 
 Extract the ZIP and run `PhotoLiteFast.exe`. No installation required.
 
+**Best paired with [VFX Explorer](https://github.com/javibravo-vfx/VFX-Explorer)** — a fast, NAS-aware file explorer with workspaces and a VFX media library.
+
+Keep both portable app folders in the same parent directory (e.g. `Portable/VFXExplorer/` and `Portable/PhotoLiteFast/`). VFX Explorer automatically detects Photo Lite Fast and opens supported images on double-click — no setup needed with the default settings.
+
 ## Features
 
 - **Fast image browsing** — quick opening, smooth zoom and instant navigation between cached images.
