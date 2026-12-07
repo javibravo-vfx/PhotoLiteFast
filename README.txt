@@ -1,3 +1,11 @@
+V0.42.0 — DPX/CINEON, TGA, PSD AND DDS
+- New: DPX and Cineon (8/10/12/16-bit, filled and packed). Log scans open through the ACES ADX10 input transform (the ADX10_to_ACES2065-1 transform used by OpenColorIO) with ACES Rec.709 as the default display; Raw shows the log values. Linear and video DPX are decoded to linear Rec.709.
+- New Input profile: ADX10 (Cineon log). DPX/Cineon keep their own Input/Display settings, separate from EXR and HDR.
+- New: TGA (uncompressed and RLE, true-color, color-mapped and grayscale, with alpha). Files that declare an empty alpha channel are shown opaque.
+- New: PSD and PSB flattened composite (RGB or grayscale, 8/16-bit). Needs "Maximize compatibility"; transparency is used only when Photoshop marks it.
+- New: DDS through the Windows WIC codec.
+- Faster first frame for TIFF, WebP, BMP, GIF, ICO, HEIC/HEIF, AVIF, JXR, TGA, PSD and DDS when opening from the command line, double click or a drop on the empty viewer (same early decode as PNG/JPEG). PNG, JPEG and EXR are unchanged.
+
 V0.41.7 — DASHED LINES, DASHED ARROWS AND SMOOTH FREEHAND
 - Review: new Dashed arrow (Shift+A) and Dashed line (Shift+L) tools, placed below Arrow and Line. Dashes scale with the stroke width, always start and end with a dash, and arrowheads stay solid. Curved dashed arrows are supported.
 - Review: new Smooth freehand (S) and Smooth dashed freehand (Shift+S) tools. A light stabilizer ignores hand jitter while drawing, and the stroke becomes a clean curve on release.
@@ -228,7 +236,9 @@ Rough.js or Perfect Freehand engine. No Excalidraw file interoperability.
 The graphics and interaction implementation is not identical to Excalidraw.
 Export: 8-bit RGBA PNG, not a color-managed VFX interchange format; full size up
 to 100 MP. Animated/multipage images: first frame/page. Codec support depends
-on installed Windows codecs. EXR/DPX not built in.
+on installed Windows codecs, except the built-in readers: EXR/HDR, DPX/Cineon
+(log scans shown through the ACES ADX10 input), TGA and the PSD/PSB composite
+(needs "Maximize compatibility").
 
 Build: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast16.exe .
 Unit tests (portable model): go test ./...

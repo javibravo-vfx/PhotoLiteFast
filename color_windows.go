@@ -11,8 +11,8 @@ import (
 )
 
 var look = autoViewerLook()
-// Independent session state for Radiance HDR and EXR.
-var formatLooks = [2]colorLook{autoViewerLook(), autoViewerLook()}
+// Independent session state for Radiance HDR, EXR and DPX/Cineon.
+var formatLooks = [3]colorLook{autoViewerLook(), autoViewerLook(), autoViewerLook()}
 
 func lookForPath(path string) colorLook {
 	return formatLooks[formatLookIndex(path)]
@@ -205,6 +205,8 @@ func decodeColor(q request, limit, maxW, maxH int) *pixels {
 	var e error
 	if strings.HasSuffix(strings.ToLower(q.path), ".exr") {
 		l,e=readEXRAuto(q.path,limit,maxW,maxH,q.look.Layer,q.overscan)
+	} else if isFilmScan(q.path) {
+		l, e = readFilmScan(q.path, limit, maxW, maxH)
 	} else {
 		l, e = readHDR(q.path, limit, maxW, maxH)
 	}

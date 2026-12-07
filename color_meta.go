@@ -146,7 +146,7 @@ func displayViewForPath(path, view string) string {
 	if view != "" && view != "Auto" {
 		return view
 	}
-	if isEXR(path) {
+	if isEXR(path) || isFilmScan(path) {
 		return "ACES Rec.709"
 	}
 	return "sRGB"
@@ -155,6 +155,9 @@ func displayViewForPath(path, view string) string {
 func formatLookIndex(path string) int {
 	if isEXR(path) {
 		return 1
+	}
+	if isFilmScan(path) {
+		return 2
 	}
 	return 0
 }

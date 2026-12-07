@@ -8,10 +8,10 @@ import (
 )
 
 func TestInitialSDRExt(t *testing.T){
-    for _,p:=range []string{"a.PNG","a.jpg","a.Jpe","a.JPEG","a.jfif"} {
+    for _,p:=range []string{"a.PNG","a.jpg","a.Jpe","a.JPEG","a.jfif","a.tif","a.TIFF","a.webp","a.bmp","a.dib","a.gif","a.ico","a.heic","a.heif","a.avif","a.jxr","a.wdp","a.tga","a.psd","a.psb","a.dds"} {
         if !initialSDRExt(p){t.Fatal(p)}
     }
-    for _,p:=range []string{"a.exr","a.hdr","a.raw","a.tiff","a","a.jpg.tmp"} {
+    for _,p:=range []string{"a.exr","a.hdr","a.hdri","a.rgbe","a.pic","a.raw","a.dng","a.cr2","a.cr3","a.nef","a.arw","a.dpx","a.cin","a","a.jpg.tmp"} {
         if initialSDRExt(p){t.Fatal(p)}
     }
 }

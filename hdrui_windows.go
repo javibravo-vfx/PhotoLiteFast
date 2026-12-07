@@ -14,7 +14,7 @@ func viewerGeometry() viewerLayout {
 func chromeTopHeight() int    { return S(viewerGeometry().topH) }
 func chromeBottomHeight() int { return S(viewerGeometry().bottomH) }
 
-var inputOptions = []string{"Auto", "ACEScg", "ACES2065-1", "Linear sRGB"}
+var inputOptions = []string{"Auto", "ACEScg", "ACES2065-1", "Linear sRGB", adx10Space}
 var viewOptions = []string{"Auto", "ACES sRGB", "ACES Rec.709", "sRGB", "Rec.709", "Filmic", "Raw"}
 var hdrNames = []string{"hdrev", "hdrgamma", "hdrsat"}
 var hdrDrag = -1

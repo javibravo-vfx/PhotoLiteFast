@@ -120,7 +120,7 @@ func com(obj uintptr, i int, args ...uintptr) uintptr {
 }
 func failed(v uintptr) bool { return int32(v) < 0 }
 
-var ext = map[string]bool{".exr": true, ".hdr": true, ".hdri": true, ".rgbe": true, ".pic": true, ".nrw": true, ".srf": true, ".sr2": true, ".pef": true, ".srw": true, ".rwl": true, ".3fr": true, ".iiq": true, ".erf": true, ".mrw": true, ".kdc": true, ".mos": true, ".x3f": true, ".jpg": true, ".jpeg": true, ".jpe": true, ".jfif": true, ".png": true, ".bmp": true, ".dib": true, ".gif": true, ".tif": true, ".tiff": true, ".ico": true, ".webp": true, ".heic": true, ".heif": true, ".avif": true, ".wdp": true, ".jxr": true, ".dng": true, ".cr2": true, ".cr3": true, ".nef": true, ".arw": true, ".raf": true, ".orf": true, ".rw2": true}
+var ext = map[string]bool{".exr": true, ".hdr": true, ".hdri": true, ".rgbe": true, ".pic": true, ".nrw": true, ".srf": true, ".sr2": true, ".pef": true, ".srw": true, ".rwl": true, ".3fr": true, ".iiq": true, ".erf": true, ".mrw": true, ".kdc": true, ".mos": true, ".x3f": true, ".jpg": true, ".jpeg": true, ".jpe": true, ".jfif": true, ".png": true, ".bmp": true, ".dib": true, ".gif": true, ".tif": true, ".tiff": true, ".ico": true, ".webp": true, ".heic": true, ".heif": true, ".avif": true, ".wdp": true, ".jxr": true, ".tga": true, ".psd": true, ".psb": true, ".dds": true, ".dpx": true, ".cin": true, ".dng": true, ".cr2": true, ".cr3": true, ".nef": true, ".arw": true, ".raf": true, ".orf": true, ".rw2": true}
 
 func natural(a, b string) bool {
 	a, b = strings.ToLower(a), strings.ToLower(b)
@@ -513,7 +513,13 @@ func decodeSized(q request, limit, maxW, maxH int) *pixels {
 	if isHDR(q.path) {
 		return decodeColor(q, limit, maxW, maxH)
 	}
-	p := decodeWIC(q, limit, maxW, maxH)
+	var p *pixels
+	if isOwnSDR(q.path) {
+		p = decodeOwnSDR(q, limit, maxW, maxH)
+	}
+	if p == nil {
+		p = decodeWIC(q, limit, maxW, maxH)
+	}
 	if p == nil && isRaw(q.path) {
 		p = rawPixels(q, limit, maxW, maxH)
 	}
@@ -1646,7 +1652,7 @@ func contextMenu(l uintptr) {
 func openDialog() {
 	buf := make([]uint16, 32768)
 	filter := []uint16{}
-	for _, c := range "Images\x00*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.avif;*.ico;*.exr;*.hdr;*.hdri;*.rgbe;*.pic;*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.raf;*.orf;*.rw2;*.pef;*.srw;*.rwl;*.3fr;*.iiq;*.erf;*.mrw;*.kdc;*.mos;*.x3f\x00All files\x00*.*\x00\x00" {
+	for _, c := range "Images\x00*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.avif;*.ico;*.tga;*.psd;*.psb;*.dds;*.exr;*.dpx;*.cin;*.hdr;*.hdri;*.rgbe;*.pic;*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.raf;*.orf;*.rw2;*.pef;*.srw;*.rwl;*.3fr;*.iiq;*.erf;*.mrw;*.kdc;*.mos;*.x3f\x00All files\x00*.*\x00\x00" {
 		filter = append(filter, uint16(c))
 	}
 	f := openFileName{Owner: hwnd, Filter: ptr(&filter[0]), FilterIndex: 1, File: ptr(&buf[0]), MaxFile: uint32(len(buf)), Flags: 0x80000 | 0x800 | 4 | 8 | 0x1000 | ofnDontAddToRecent}

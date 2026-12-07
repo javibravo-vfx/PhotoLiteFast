@@ -36,7 +36,7 @@ var defaultLook = colorLook{Input: "Auto", View: "sRGB", Channel: "RGB", Gamma: 
 
 func isHDR(path string) bool {
 	e := strings.ToLower(filepath.Ext(path))
-	return e == ".exr" || e == ".hdr" || e == ".hdri" || e == ".rgbe" || e == ".pic"
+	return e == ".exr" || e == ".hdr" || e == ".hdri" || e == ".rgbe" || e == ".pic" || e == ".dpx" || e == ".cin"
 }
 func isRaw(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
@@ -110,6 +110,12 @@ func byteClamp(v float64) byte {
 func displayLinear(l *linearImage, look colorLook) []byte {
 	out := make([]byte, l.W*l.H*4)
 	space := chooseInput(l, look)
+	// Log film scans: ADX10 code values -> ACES2065-1 before the view.
+	adx := space == adx10Space && look.View != "Raw"
+	if adx {
+		initADX()
+		space = "ACES2065-1"
+	}
 	acesView := strings.HasPrefix(look.View, "ACES ")
 	if acesView {
 		initACES()
@@ -155,6 +161,9 @@ func displayLinear(l *linearImage, look colorLook) []byte {
 				v := byteClamp(a)
 				out[i], out[i+1], out[i+2], out[i+3] = v, v, v, 255
 				continue
+			}
+			if adx {
+				r, g, b = adx10ToAP0(r, g, b)
 			}
 			if !acesView && look.View != "Raw" {
 				r, g, b = toSRGB(r, g, b, space)

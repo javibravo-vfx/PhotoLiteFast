@@ -17,9 +17,15 @@ type initialSDRLoad struct {
     window chan uintptr
 }
 
+// Display-referred formats decoded exactly like ordinary navigation (WIC, or
+// the own TGA/PSD readers). HDR/EXR, DPX/Cineon and camera RAW keep their
+// own paths and are intentionally excluded.
 func initialSDRExt(path string) bool {
     switch strings.ToLower(filepath.Ext(path)) {
-    case ".png",".jpg",".jpeg",".jpe",".jfif":
+    case ".png",".jpg",".jpeg",".jpe",".jfif",
+        ".tif",".tiff",".webp",".bmp",".dib",".gif",".ico",
+        ".heic",".heif",".avif",".jxr",".wdp",
+        ".tga",".psd",".psb",".dds":
         return true
     }
     return false

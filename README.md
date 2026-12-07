@@ -64,8 +64,8 @@ Designed for inspecting linear images without leaving the viewer.
 | Feature | Details |
 | :--- | :--- |
 | **OpenEXR & Radiance HDR** | Floating-point images, AOV/layer selection and pixel inspection |
-| **Color management** | ACES Rec.709 and sRGB display transforms; ACEScg, ACES2065-1 and Linear sRGB inputs |
-| **Exposure, gamma, saturation** | Interactive controls for HDR/EXR |
+| **Color management** | ACES Rec.709 and sRGB display transforms; ACEScg, ACES2065-1, Linear sRGB and ADX10 (Cineon log) inputs |
+| **Exposure, gamma, saturation** | Interactive controls for HDR/EXR and DPX/Cineon |
 | **Automatic color detection** | Format-aware defaults, chromaticities and recognized metadata; manual overrides |
 | **Extended EXR decoding** | Bundled OpenEXRCore 3.5.2, including experimental support for PIZ, DWAA, DWAB, PXR24, B44 and B44A |
 
@@ -89,6 +89,10 @@ Great for comp notes, paint fixes, cleanup, tracking feedback and frame-by-frame
 | :--- | :--- |
 | JPEG, PNG, TIFF, BMP and other WIC formats | Standard image viewing; additional formats depend on Windows codecs |
 | EXR, HDR | Floating-point viewing, color controls and channels/AOVs where supported |
+| DPX, Cineon | 8/10/12/16-bit; log scans shown through the ACES ADX10 input transform, with the same color controls |
+| TGA | Built-in reader: uncompressed and RLE, true-color, color-mapped and grayscale, with alpha |
+| PSD, PSB | Flattened composite (RGB/grayscale, 8/16-bit); requires "Maximize compatibility" |
+| DDS | Through the Windows WIC codec |
 | Camera RAW, including DNG | WIC decoding or embedded previews; not a full RAW development engine |
 | Animated / multi-page files | First frame or page |
 
