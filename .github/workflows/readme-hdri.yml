@@ -1,0 +1,102 @@
+name: Capture high-resolution HDRI
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/readme-hdri.yml'
+      - 'scripts/capture_readme.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Download released viewer and pinned software OpenGL driver
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --pattern 'PhotoLiteFast_*_Windows_x64_Portable.zip' --dir .
+          if ($LASTEXITCODE -ne 0) { throw "Release download failed" }
+          $zip = Get-ChildItem -File -Filter 'PhotoLiteFast_*_Windows_x64_Portable.zip' | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath screenshot-app -Force
+          $url = "https://github.com/pal1000/mesa-dist-win/releases/download/26.3.1/mesa3d-26.3.1-release-msvc.7z"
+          Invoke-WebRequest $url -OutFile mesa.7z
+          $expected = "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1"
+          if ((Get-FileHash mesa.7z -Algorithm SHA256).Hash.ToLower() -ne $expected) { throw "Mesa hash mismatch" }
+          7z x mesa.7z -omesa-dist -y
+          if ($LASTEXITCODE -ne 0) { throw "Mesa unpack failed" }
+          $gl = Get-ChildItem mesa-dist -Recurse -Filter opengl32.dll | Where-Object { $_.Directory.Name -eq "x64" } | Select-Object -First 1
+          if (-not $gl) { throw "Mesa x64 OpenGL missing" }
+          New-Item -ItemType Directory screenshot-app/PhotoLiteFast/mesa -Force | Out-Null
+          Copy-Item "$($gl.Directory.FullName)/*.dll" screenshot-app/PhotoLiteFast/mesa
+          python -m pip install numpy==2.2.6 Pillow==11.3.0
+          if ($LASTEXITCODE -ne 0) { throw "Demo dependencies failed" }
+      - name: Build screenshot-only viewer with alternate OpenGL loader
+        shell: pwsh
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          # The released app deliberately loads the system OpenGL DLL. For the
+          # ephemeral capture build only, use Mesa to bypass GDI Generic's 1K cap.
+          # The checked-in app and released ZIP are never changed.
+          $path = "app/panorama_windows.go"
+          $src = Get-Content $path -Raw
+          $old = 'd:=syscall.NewLazyDLL(filepath.Join(syscall.UTF16ToString(b[:l]),"opengl32.dll"))'
+          $new = 'path,err:=filepath.Abs("mesa/opengl32.dll");if err!=nil{return nil,err};d:=syscall.NewLazyDLL(path)'
+          if (!$src.Contains($old)) { throw "OpenGL loader changed" }
+          $src = $src.Replace($old,$new).Replace('call(gdi,"ChoosePixelFormat"','call(p.gl,"wglChoosePixelFormat"').Replace('call(gdi,"SetPixelFormat"','call(p.gl,"wglSetPixelFormat"').Replace('call(gdi,"SwapBuffers"','call(p.gl,"wglSwapBuffers"')
+          $src = $src.Replace('p.textureLimit=int(limit)','p.textureLimit=int(limit);if limit<4096{return fmt.Errorf("Capture GL texture limit: %d",limit)}')
+          Set-Content $path $src -Encoding utf8
+          python scripts/build_resources.py
+          if ($LASTEXITCODE -ne 0) { throw "Resources failed" }
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o screenshot-app/PhotoLiteFast/PhotoLiteFast.exe ./app
+          if ($LASTEXITCODE -ne 0) { throw "Capture build failed" }
+      - name: Capture actual 16K panorama
+        shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
+        run: |
+          $env:PATH = "$(Resolve-Path screenshot-app/PhotoLiteFast/mesa);$env:PATH"
+          python scripts/capture_readme.py screenshot-app/PhotoLiteFast/PhotoLiteFast.exe --panorama-only
+          if ($LASTEXITCODE -ne 0) { throw "Actual GUI capture failed" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: real-16k-hdri
+          path: docs/screenshots/hdri-mirrored-hall-16k-rec709.jpg
+          if-no-files-found: error
+  publish:
+    needs: capture
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: real-16k-hdri
+          path: docs/screenshots/
+      - name: Publish only the captured HDRI screenshot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots/hdri-mirrored-hall-16k-rec709.jpg
+          git diff --cached --quiet && exit 0
+          git commit -m "docs: refresh 16K HDRI screenshot"
+          git pull --rebase origin main
+          git push origin HEAD:main

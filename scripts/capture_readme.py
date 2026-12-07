@@ -8,6 +8,8 @@ import sys
 import time
 from urllib.request import Request, urlopen
 import shutil
+import json
+import struct
 
 import numpy as np
 from PIL import Image, ImageGrab
@@ -123,30 +125,63 @@ def report_gl():
         u.DestroyWindow(window)
 
 
+def exr_size(path):
+    with path.open("rb") as f:
+        if f.read(4) != bytes.fromhex("762f3101"):
+            raise ValueError("Unexpected EXR signature")
+        f.read(4)
+        def cstring():
+            value = bytearray()
+            while (ch := f.read(1)) not in (b"", b"\0"):
+                value.extend(ch)
+            return bytes(value)
+        while (name := cstring()):
+            cstring()
+            size = struct.unpack("<I", f.read(4))[0]
+            if name == b"dataWindow":
+                x0, y0, x1, y1 = struct.unpack("<4i", f.read(size))
+                return x1-x0+1, y1-y0+1
+            f.seek(size, 1)
+        raise ValueError("EXR data window missing")
+
+
 def download_hdri():
-    """Download a real CC0 Poly Haven environment (Grzegorz Wronkowski)."""
-    target = DEMO / "mirrored_hall_16k.hdr"
-    for resolution in ("16k",):
-        url = f"https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/{resolution}/mirrored_hall_{resolution}.hdr"
+    """Use an actual 16K CC0 panoramic source, choosing the published format."""
+    headers = {"User-Agent": "PhotoLiteFast README demo"}
+    api = "https://api.polyhaven.com/files/mirrored_hall"
+    with urlopen(Request(api, headers=headers), timeout=30) as response:
+        files = json.load(response)
+    print("16K source options:", files.get("16k"), flush=True)
+    variants = files.get("16k", {})
+    for extension in ("hdr", "exr"):
+        asset = variants.get(extension)
+        if not asset or "url" not in asset:
+            continue
+        target = DEMO / f"mirrored_hall_16k.{extension}"
         try:
-            with urlopen(Request(url, headers={"User-Agent": "PhotoLiteFast README demo"}), timeout=180) as response:
+            with urlopen(Request(asset["url"], headers=headers), timeout=180) as response:
                 with target.open("wb") as out:
                     shutil.copyfileobj(response, out, 1024 * 1024)
-            with target.open("rb") as f:
-                if not f.readline().startswith((b"#?RADIANCE", b"#?RGBE")):
-                    raise ValueError("Unexpected HDR image format")
-                for line in f:
-                    if line.startswith((b"-Y ", b"+Y ")):
-                        print("HDRI source:", line.decode().strip(), target.stat().st_size, "bytes", flush=True)
-                        if line.split()[-1] != b"16384":
-                            raise ValueError("Expected full 16K HDRI")
-                        break
-                else:
-                    raise ValueError("HDRI dimensions missing")
+            if extension == "exr":
+                width, height = exr_size(target)
+            else:
+                with target.open("rb") as f:
+                    if not f.readline().startswith((b"#?RADIANCE", b"#?RGBE")):
+                        raise ValueError("Unexpected HDR image format")
+                    for line in f:
+                        if line.startswith((b"-Y ", b"+Y ")):
+                            height, width = int(line.split()[1]), int(line.split()[-1])
+                            break
+                    else:
+                        raise ValueError("HDRI dimensions missing")
+            print("HDRI source:", width, height, target.stat().st_size, "bytes", flush=True)
+            if width != 16384 or height != 8192:
+                raise ValueError("Expected full 16K HDRI")
             return target.name
         except Exception as exc:
-            print(f"HDRI download {resolution}: {exc}", flush=True)
-    raise RuntimeError("Unable to download the CC0 HDRI")
+            target.unlink(missing_ok=True)
+            print(f"HDRI download {extension}: {exc}", flush=True)
+    raise RuntimeError("Unable to download the 16K CC0 panorama")
 
 
 def click(hwnd, x, y):
@@ -186,7 +221,7 @@ def enable_panorama(hwnd):
     canvas = u.FindWindowExW(hwnd, None, "FotosFastCanvas", None)
     for _ in range(60):
         if u.FindWindowExW(canvas, None, "PhotoLiteFastPanorama", None):
-            time.sleep(12)
+            time.sleep(20)
             key(0xbd)  # wider field of view, avoiding excessive magnification
             # Move away from the button to reveal the HDRI metadata in the status bar.
             u.SetCursorPos(0, 0)
@@ -299,5 +334,7 @@ if __name__ == "__main__":
     if "--all" in sys.argv:
         run(exe, "observatory.png", "viewer-observatory.jpg")
         run(exe, "observatory_review.png", "review-observatory.jpg", review=True)
-    run(exe, download_hdri(), "hdri-mirrored-hall-16k-rec709.jpg", panorama=True)
-    run(exe, "studio_aovs.exr", "exr-contact-sheet.jpg", contact=True)
+    if "--no-panorama" not in sys.argv:
+        run(exe, download_hdri(), "hdri-mirrored-hall-16k-rec709.jpg", panorama=True)
+    if "--panorama-only" not in sys.argv:
+        run(exe, "studio_aovs.exr", "exr-contact-sheet.jpg", contact=True)
