@@ -25,11 +25,15 @@ Supports EXR, HDR, JPG, PNG, TIFF, BMP, DPX, Cineon, TGA, PSD, PSB, DDS and more
 
 ## Screenshots
 
-**360° HDRI · ACES sRGB**
+**360° HDRI · ACES Rec.709**
 
-![Photo Lite Fast — interactive 360° HDRI with ACES display](docs/screenshots/hdri-360-aces.jpg)
+![Photo Lite Fast — interactive 360° HDRI with ACES display](docs/screenshots/hdri-mirrored-hall-rec709.jpg)
 
-*HDRI: [Kloppenheim 06](https://polyhaven.com/a/kloppenheim_06) by Greg Zaal / Poly Haven (CC0).*
+*HDRI: [Mirrored Hall](https://polyhaven.com/a/mirrored_hall) by Grzegorz Wronkowski / Poly Haven (CC0).*
+
+**Multichannel EXR · AOV contact sheet**
+
+![Photo Lite Fast — 12 real EXR render passes in the AOV contact sheet](docs/screenshots/exr-contact-sheet.jpg)
 
 ![Photo Lite Fast — native Windows viewer](docs/screenshots/viewer-observatory.jpg)
 
