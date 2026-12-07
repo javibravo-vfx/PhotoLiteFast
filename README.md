@@ -16,7 +16,8 @@ Extract the ZIP and run `PhotoLiteFast.exe`. No installation required.
 
 - **Fast image browsing** — quick opening, smooth zoom and instant navigation between cached images.
 - **HDRI 360° viewer** — explore panoramic HDR environments interactively.
-- **HDR & EXR** — exposure, gamma, ACES display transforms, channel inspection and multichannel AOV contact sheets.
+- **ACES color management** — ACES display transforms and input color spaces, exposure, gamma and channel inspection.
+- **Multichannel EXR** — browse AOVs in a contact sheet.
 - **Review Mode** — draw, annotate, add editable notes and export reviewed frames without modifying the original.
 - **Portable** — native Windows application with automatic update support.
 
