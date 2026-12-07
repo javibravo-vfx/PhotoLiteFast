@@ -132,5 +132,5 @@ if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     demo()
     exe = Path(sys.argv[1]).resolve()
-    run(exe, "observatory.png", "viewer.jpg")
-    run(exe, "observatory_review.png", "review-mode.jpg", review=True)
+    run(exe, "observatory.png", "viewer-observatory.jpg")
+    run(exe, "observatory_review.png", "review-observatory.jpg", review=True)

@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots/viewer.jpg docs/screenshots/review-mode.jpg
+          git add docs/screenshots/viewer-observatory.jpg docs/screenshots/review-observatory.jpg
           git diff --cached --quiet && exit 0
           git commit -m "docs: refresh real Photo Lite Fast screenshots"
           git pull --rebase origin main

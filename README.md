@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/icon256.png" width="80" alt="Photo Lite Fast logo">
+  <img src="assets/icon256.png" width="96" alt="Photo Lite Fast logo">
   <h1>Photo Lite Fast</h1>
   <p><strong>A fast, lightweight image viewer for Windows and VFX artists.</strong></p>
 </div>
@@ -24,9 +24,9 @@ Supports JPG, PNG, TIFF, BMP, EXR, HDR, DPX, Cineon, TGA, PSD, PSB, DDS and more
 
 ## Screenshots
 
-![Photo Lite Fast — native Windows viewer](docs/screenshots/viewer.jpg)
+![Photo Lite Fast — native Windows viewer](docs/screenshots/viewer-observatory.jpg)
 
-![Photo Lite Fast — editable VFX Review Mode](docs/screenshots/review-mode.jpg)
+![Photo Lite Fast — editable VFX Review Mode](docs/screenshots/review-observatory.jpg)
 
 ---
 
