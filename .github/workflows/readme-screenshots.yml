@@ -33,7 +33,7 @@ jobs:
           Expand-Archive $zip.FullName -DestinationPath screenshot-app -Force
           python -m pip install numpy==2.2.6 Pillow==11.3.0
           if ($LASTEXITCODE -ne 0) { throw "Demo dependencies failed" }
-      - name: Capture actual Windows viewer and Review Mode
+      - name: Capture actual viewer, Review Mode and 360° HDRI
         shell: pwsh
         run: |
           python scripts/capture_readme.py screenshot-app/PhotoLiteFast/PhotoLiteFast.exe
@@ -49,7 +49,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots/viewer-observatory.jpg docs/screenshots/review-observatory.jpg
+          git add docs/screenshots/viewer-observatory.jpg docs/screenshots/review-observatory.jpg docs/screenshots/hdri-360-aces.jpg
           git diff --cached --quiet && exit 0
           git commit -m "docs: refresh real Photo Lite Fast screenshots"
           git pull --rebase origin main

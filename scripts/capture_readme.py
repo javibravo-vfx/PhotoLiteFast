@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from urllib.request import Request, urlopen
 
 import numpy as np
 from PIL import Image, ImageGrab
@@ -54,6 +55,67 @@ u.SetForegroundWindow.argtypes = [wt.HWND]
 u.PostMessageW.argtypes = [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM]
 
 
+u.GetClientRect.argtypes = [wt.HWND, c.POINTER(wt.RECT)]
+u.ClientToScreen.argtypes = [wt.HWND, c.POINTER(wt.POINT)]
+u.GetDpiForWindow.argtypes = [wt.HWND]
+u.SetCursorPos.argtypes = [c.c_int, c.c_int]
+
+
+def download_hdri():
+    """Download a real CC0 Poly Haven environment (Greg Zaal)."""
+    target = DEMO / "kloppenheim_06.hdr"
+    for resolution in ("4k", "2k"):
+        url = f"https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/{resolution}/kloppenheim_06_{resolution}.hdr"
+        try:
+            with urlopen(Request(url, headers={"User-Agent": "PhotoLiteFast README demo"}), timeout=45) as response:
+                data = response.read()
+            if not data.startswith((b"#?RADIANCE", b"#?RGBE")):
+                raise ValueError("Unexpected HDR image format")
+            target.write_bytes(data)
+            return target.name
+        except Exception as exc:
+            print(f"HDRI download {resolution}: {exc}", flush=True)
+    raise RuntimeError("Unable to download the CC0 HDRI")
+
+
+def click(hwnd, x, y):
+    dpi = u.GetDpiForWindow(hwnd) / 96
+    p = wt.POINT(round(x*dpi), round(y*dpi))
+    u.ClientToScreen(hwnd, c.byref(p))
+    u.SetCursorPos(p.x, p.y)
+    time.sleep(.15)
+    u.mouse_event(2, 0, 0, 0, 0)
+    u.mouse_event(4, 0, 0, 0, 0)
+
+
+def key(vk):
+    u.keybd_event(vk, 0, 0, 0)
+    u.keybd_event(vk, 0, 2, 0)
+    time.sleep(.12)
+
+
+def enable_panorama(hwnd):
+    # Display menu: Auto, ACES sRGB, ACES Rec.709, ...
+    r = wt.RECT()
+    u.GetClientRect(hwnd, c.byref(r))
+    width = r.right * 96 / u.GetDpiForWindow(hwnd)
+    click(hwnd, width - 141, 22)
+    time.sleep(.6)
+    key(0x24)  # Home
+    key(0x28)
+    key(0x28)
+    key(0x0d)
+    time.sleep(2)
+    click(hwnd, 418, 22)
+    canvas = u.FindWindowExW(hwnd, None, "FotosFastCanvas", None)
+    for _ in range(60):
+        if u.FindWindowExW(canvas, None, "PhotoLiteFastPanorama", None):
+            time.sleep(3)
+            return
+        time.sleep(.25)
+    raise RuntimeError("360 degree panorama view did not activate")
+
+
 def capture(hwnd):
     r = wt.RECT()
     if not u.GetWindowRect(hwnd, c.byref(r)):
@@ -76,7 +138,7 @@ def capture(hwnd):
     return image
 
 
-def run(exe, filename, output, review=False):
+def run(exe, filename, output, review=False, panorama=False):
     p = subprocess.Popen([str(exe), str(DEMO / filename)], cwd=exe.parent)
     try:
         hwnd = None
@@ -97,6 +159,8 @@ def run(exe, filename, output, review=False):
         u.SetWindowPos(hwnd, None, (sw - width) // 2, 8, width, height, 0x40)
         u.SetForegroundWindow(hwnd)
         time.sleep(5)
+        if panorama:
+            time.sleep(3)
         before = capture(hwnd)
         if review:
             canvas = u.FindWindowExW(hwnd, None, "FotosFastCanvas", None)
@@ -105,6 +169,8 @@ def run(exe, filename, output, review=False):
             u.PostMessageW(canvas, 0x100, ord("M"), 1)
             u.PostMessageW(canvas, 0x101, ord("M"), 0xc0000001)
             time.sleep(2)
+        if panorama:
+            enable_panorama(hwnd)
         image = capture(hwnd)
         a = np.asarray(image).astype(np.int16)
         if review:
@@ -113,6 +179,8 @@ def run(exe, filename, output, review=False):
                 raise RuntimeError("Review annotations are not visible")
             if np.abs(a - np.asarray(before).astype(np.int16)).mean() < .75:
                 raise RuntimeError("Review mode did not visibly open")
+        if panorama and np.abs(a - np.asarray(before).astype(np.int16)).mean() < 2:
+            raise RuntimeError("Panorama view did not visibly change")
         image.save(OUT / output, quality=94, subsampling=0)
     finally:
         if p.poll() is None:
@@ -134,3 +202,4 @@ if __name__ == "__main__":
     exe = Path(sys.argv[1]).resolve()
     run(exe, "observatory.png", "viewer-observatory.jpg")
     run(exe, "observatory_review.png", "review-observatory.jpg", review=True)
+    run(exe, download_hdri(), "hdri-360-aces.jpg", panorama=True)
