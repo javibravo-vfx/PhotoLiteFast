@@ -226,6 +226,9 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 	l := func(v ...point) { penLine(dc, c, 1, v...) }
 	box := func(a, b, w, h int) { stroke(dc, R(x+S(a), y+S(b), S(w), S(h)), c) }
 	switch name {
+	case "wheelnav":
+		l(p(-9,-4),p(-6,-9),p(-1,-9),p(2,-4),p(2,4),p(-1,9),p(-6,9),p(-9,4),p(-9,-4))
+		l(p(-4,-5),p(-4,-1));l(p(5,-3),p(7,-6),p(10,-3));l(p(5,3),p(7,6),p(10,3))
 	case "contactsheet":
 		box(-9,-9,7,7);box(2,-9,7,7);box(-9,2,7,7);box(2,2,7,7)
 	case "panorama":
@@ -667,6 +670,11 @@ func launch(q request) {
 		ctx,done:=pdfJobContext(q)
 		h,lim:=hwnd,previewLimit
 		session:=activePDF
+		// Separate PDFium processes: consecutive pages can decode concurrently.
+		if q.pdfPage%2==1 && activePDF!=nil {
+			if parallelPDF==nil {parallelPDF=newPDFSession(q.path);parallelPDF.wanted.Store(int32(pdfTarget()))}
+			session=parallelPDF
+		}
 		w,hBound:=pdfPreviewBounds(q.full,lim,cw,ch)
 		go func(){
 			p,detail:=session.decodeInternal(ctx,q,lim,w,hBound,true)
@@ -753,6 +761,13 @@ func schedule() {
 		return
 	}
 	q := req(current, false)
+	if isPDF(current) && pendingPDFPage>=0 {
+		target:=q;target.pdfPage=pendingPDFPage
+		if cache[target]==nil && !bad[target] {launch(target);return}
+		pendingPDFPage=-1
+		setPDFPage(target.pdfPage)
+		return
+	}
 	launch(q)
 	// Initial command-line decode owns the foreground. Defer neighbour and
 	// original-resolution work until after the first window paint.
@@ -763,16 +778,23 @@ func schedule() {
 	}
 	if p == nil {return}
 	if isPDF(current) {
-		// Only one background page at a time. Keep a slot free for a
-		// foreground request and prefer the current navigation direction.
-		if len(jobs)==0 {
-			for _,d:=range []int{pdfDirection,-pdfDirection} {
-				page:=pdfPage+d
-				if page<0||page>=pdfPageCount {continue}
-				near:=q;near.pdfPage=page
-				launch(near)
-				if len(jobs)!=0 {break}
-			}
+		// Alternate workers by page parity. Never queue speculative work
+		// behind a busy worker or repeatedly evict pages under RAM pressure.
+		if activePDF==nil || wantFull(p) && cache[req(current,true)]==nil {return}
+		for _,d:=range []int{1,2,-1,3,4} {
+			if len(jobs)>=2 {break}
+			page:=pdfPage+d*pdfDirection
+			if page<0||page>=pdfPageCount {continue}
+			near:=q;near.pdfPage=page
+			if cache[near]!=nil||bad[near] {continue}
+			busy:=false
+			for k:=range jobs {if k.path==current && k.pdfPage%2==page%2 {busy=true}}
+			if busy {continue}
+			w,h:=pdfPreviewBounds(false,previewLimit,cw,ch)
+			cost:=int64(w)*int64(h)*4
+			if near.look.Channel!="" {cost*=2}
+			if cacheMemory(cache)+int64(len(jobs)+1)*cost>ramBudget {break}
+			launch(near)
 		}
 		return
 	}
@@ -1025,7 +1047,7 @@ func showPath(path string) {
 	redraw()
 }
 func step(d int) {
-	if isPDF(current) {setPDFPage(pdfPage+d);return}
+	if isPDF(current) {setPDFPage(pdfTarget()+d);return}
 	j := index + d
 	if j >= 0 && j < len(files) {
 		if d>0 {direction=1} else {direction=-1}

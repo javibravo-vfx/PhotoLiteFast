@@ -195,8 +195,36 @@ func currentReviewPath() string {
 	return current
 }
 
+func pdfTarget() int {
+	if pendingPDFPage >= 0 {
+		return pendingPDFPage
+	}
+	return pdfPage
+}
+
 func setPDFPage(page int) {
-	if !isPDF(current) || page < 0 || page >= pdfPageCount || page == pdfPage {
+	if !isPDF(current) || page < 0 || page >= pdfPageCount {
+		return
+	}
+	if activePDF != nil {
+		activePDF.wanted.Store(int32(page))
+	}
+	if parallelPDF != nil {
+		parallelPDF.wanted.Store(int32(page))
+	}
+	pendingPDFPage = -1
+	if page == pdfPage {
+		redraw()
+		return
+	}
+	// Keep the displayed image, page number and annotation identity together
+	// until the requested preview is ready. Fast wheel events replace the target.
+	target := req(current, false)
+	target.pdfPage = page
+	if !reviewMode && !contactActive() && currentPixels() != nil && cache[target] == nil && !bad[target] {
+		pendingPDFPage = page
+		schedule()
+		redraw()
 		return
 	}
 	if contactActive() {
@@ -207,9 +235,12 @@ func setPDFPage(page int) {
 	}
 	finishInline(true)
 	cancelMark()
-	if page > pdfPage {pdfDirection=1} else {pdfDirection=-1}
+	if page > pdfPage {
+		pdfDirection = 1
+	} else {
+		pdfDirection = -1
+	}
 	pdfPage = page
-	if activePDF!=nil {activePDF.wanted.Store(int32(page))}
 	pdfErrorDetail = ""
 	selectedIndex = -1
 	selectedGroup = nil
@@ -230,5 +261,5 @@ func setPDFPage(page int) {
 }
 
 func pdfNavBounds() (bool, bool) {
-	return pdfPage > 0, pdfPage+1 < pdfPageCount
+	return pdfTarget() > 0, pdfTarget()+1 < pdfPageCount
 }

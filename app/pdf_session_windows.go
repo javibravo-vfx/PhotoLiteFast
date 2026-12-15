@@ -18,7 +18,8 @@ import (
 
 // A lazy, isolated worker for one open document. Only the UI owns activePDF;
 // the gate serializes wire requests, so page images cannot interleave.
-var activePDF *pdfSession
+var activePDF, parallelPDF *pdfSession
+var pendingPDFPage = -1
 var pdfDirection = 1
 var errPDFSuperseded = errors.New("PDF page request superseded")
 
@@ -105,7 +106,7 @@ func (s *pdfSession) renderInternal(ctx context.Context, q request, limit, maxW,
 	}
 	if viewer {
 		d := q.pdfPage - int(s.wanted.Load())
-		if d < -1 || d > 1 || (q.full && d != 0) {
+		if d < -4 || d > 4 || (q.full && d != 0) {
 			return nil, errPDFSuperseded
 		}
 	}
@@ -176,6 +177,11 @@ func (s *pdfSession) decodeInternal(ctx context.Context, q request, limit, maxW,
 }
 
 func closeActivePDF() {
+	pendingPDFPage = -1
+	if parallelPDF != nil {
+		parallelPDF.cancel()
+		parallelPDF = nil
+	}
 	if activePDF != nil {
 		activePDF.cancel()
 		activePDF = nil

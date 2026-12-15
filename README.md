@@ -6,7 +6,7 @@
 
 ## Download
 
-**Experimental PDF preview:** [Download beta ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v0.43.0-pdf.3/PhotoLiteFast_0.43.0-pdf.3_Windows_x64_Portable.zip) (once the Windows build passes). Extract into a separate folder; keep the PDF helpers and PDFium DLL alongside the EXE.
+**Experimental PDF preview:** [Download beta ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v0.43.0-pdf.4/PhotoLiteFast_0.43.0-pdf.4_Windows_x64_Portable.zip) (once the Windows build passes). Extract into a separate folder; keep the PDF helpers and PDFium DLL alongside the EXE.
 
 | Platform | Direct download |
 | :--- | :--- |

@@ -1,3 +1,8 @@
+V0.43.0-pdf.4 — PDF PAGE TURNING
+- Two isolated renderers prefetch up to four pages ahead and one behind within the viewer cache budget.
+- Keep the current page visible until the requested page is ready in normal viewing mode. Rapid wheel events target the final page.
+- Compact mouse and arrows toolbar icon; cyan indicates navigation mode. Ctrl+wheel zooms.
+
 V0.43.0-pdf.3 — FASTER PDF NAVIGATION
 - Reuse an isolated PDFium process and open document while navigating; transfer rendered pages through a pipe rather than temporary raster files.
 - Render previews to fit the viewport and prefetch adjacent pages. Full resolution remains available when zoomed.

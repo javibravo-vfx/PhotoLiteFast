@@ -102,6 +102,12 @@ func vectorIcon(dc uintptr, x, y int, name string, c uintptr) bool {
 	}
 
 	switch name {
+	case "wheelnav":
+		call(gdip,"GdipSetPenWidth",pen,f32(1.55*d))
+		line(-9,-3,-8.6,-5.3,-7.4,-7.2,-5.5,-8.5,-3.5,-8.8,-1.5,-8.5,.4,-7.2,1.6,-5.3,2,-3,2,3,1.6,5.3,.4,7.2,-1.5,8.5,-3.5,8.8,-5.5,8.5,-7.4,7.2,-8.6,5.3,-9,3,-9,-3)
+		line(-3.5,-5,-3.5,-1.5)
+		line(5,-3.5,7.5,-6,10,-3.5)
+		line(5,3.5,7.5,6,10,3.5)
 	case "contactsheet":
 		// Four evenly spaced image cells, aligned on the same 18 DIP grid.
 		call(gdip,"GdipSetPenWidth",pen,f32(1.5*d))

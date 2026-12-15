@@ -106,9 +106,10 @@ func drawHDRTop(dc uintptr) {
 	hdrButton(dc, l.full, "full", "full", "", "Fullscreen (F11)", enabled)
 	if !hdr {
 		if isPDF(current) {
-			b:=hdrBox{l.inspect.x+l.inspect.w+41,8,132,28}
-			label:="Wheel: pages";if wheelNavigate {label="✓ Wheel: pages"}
-			hdrButton(dc,b,"wheelnav","",label,"Mouse wheel: previous / next page; Ctrl+wheel to zoom",true)
+			x:=l.inspect.x+l.inspect.w+6
+			if canOpenContact() {x+=35}
+			b:=hdrBox{x,8,29,28}
+			hdrButton(dc,b,"wheelnav","wheelnav","","Mouse wheel: previous / next page; Ctrl+wheel to zoom",true)
 		}
 		if isPDF(current) && canOpenContact() {
 			b:=hdrBox{l.inspect.x+l.inspect.w+6,8,29,28}
@@ -269,6 +270,7 @@ func drawHDRBottom(dc uintptr) {
 		meta = "Could not open image"
 		if isPDF(current) {meta="Could not open PDF page"}
 	}
+	if isPDF(current) && pendingPDFPage>=0 {meta=fmt.Sprintf("Opening page %d…",pendingPDFPage+1)}
 	if copyStatus != "" {
 		meta = copyStatus
 	} else if panelTip != "" {

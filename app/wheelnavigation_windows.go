@@ -26,7 +26,7 @@ func handleWheelNavigation(w uintptr) bool {
 	wheelRemainder = rest
 	if steps != 0 {
 		if isPDF(current) {
-			setPDFPage(max(0, min(pdfPageCount-1, pdfPage+steps)))
+			setPDFPage(max(0, min(pdfPageCount-1, pdfTarget()+steps)))
 		} else {
 			if index >= 0 && len(files) > 0 {
 				d := max(0, min(len(files)-1, index+steps)) - index
