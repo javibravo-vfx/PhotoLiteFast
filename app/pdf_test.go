@@ -22,3 +22,24 @@ func TestPDFPolicy(t *testing.T) {
 		t.Fatal("review page identity")
 	}
 }
+
+func TestPDFPreviewAndWheel(t *testing.T) {
+	if w, h := pdfPreviewBounds(false, 2560, 1920, 1080); w != 2208 || h != 1242 {
+		t.Fatal(w, h)
+	}
+	if w, h := pdfPreviewBounds(true, 2560, 1920, 1080); w != 0 || h != 0 {
+		t.Fatal(w, h)
+	}
+	if step, rest := navigationWheelDelta(0, 60); step != 0 || rest != 60 {
+		t.Fatal(step, rest)
+	}
+	if step, rest := navigationWheelDelta(60, 60); step != -1 || rest != 0 {
+		t.Fatal(step, rest)
+	}
+	if step, rest := navigationWheelDelta(0, -240); step != 2 || rest != 0 {
+		t.Fatal(step, rest)
+	}
+	if step, rest := navigationWheelDelta(90, -60); step != 0 || rest != -60 {
+		t.Fatal(step, rest)
+	}
+}

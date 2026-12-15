@@ -279,8 +279,12 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "EXR benchmark failed" }
           Get-Content exr-benchmark.txt | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           $env:PHOTO_REQUIRE_PDF_HELPER = "1"
-          & ./portable-extended/smoke-test.exe '-test.v' '-test.run=^TestPDF'
+          $env:PHOTO_PDF_PHOTO_FIXTURE = Join-Path $env:RUNNER_TEMP "pdf-photo-pages.pdf"
+          python scripts/pdf_photo_fixture.py $env:PHOTO_PDF_PHOTO_FIXTURE
+          if ($LASTEXITCODE -ne 0) { throw "PDF photo fixture generation failed" }
+          & ./portable-extended/smoke-test.exe '-test.v' '-test.run=^TestPDF' | Tee-Object -FilePath pdf-page-tests.txt
           if ($LASTEXITCODE -ne 0) { throw "Native PDF smoke test failed" }
+          Get-Content pdf-page-tests.txt | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           Remove-Item portable-extended/smoke-test.exe
           python scripts/smoke_pdf_gui.py --exe portable-extended/PhotoLiteFast.exe
           if ($LASTEXITCODE -ne 0) { throw "PDF application GUI smoke test failed" }
@@ -413,7 +417,9 @@ jobs:
         if: always() && github.ref == 'refs/heads/feature/pdf-viewer'
         with:
           name: PDF-beta-startup-comparison
-          path: pdf-startup-results.*
+          path: |
+            pdf-startup-results.*
+            pdf-page-tests.txt
           if-no-files-found: warn
 
       - name: Publish portable ZIP only

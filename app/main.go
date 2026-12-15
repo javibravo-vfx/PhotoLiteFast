@@ -366,7 +366,7 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 }
 func button(dc uintptr, r rect, act, ico, label, tip string, en bool) {
 	buttons = append(buttons, hit{r, act, tip, en})
-	active := en && ((act == "hdrcontact" && contactActive()) || (act == "hdrpanorama" && panoramaActive()) || reviewActive(act) || (act == "fit" && fitEnabled && !actualEnabled && !hdrFillEnabled) || (act == "fill" && hdrFillEnabled && !actualEnabled) || (act == "actual" && actualEnabled))
+	active := en && ((act == "hdrcontact" && contactActive()) || (act == "hdrpanorama" && panoramaActive()) || (act == "wheelnav" && wheelNavigate) || reviewActive(act) || (act == "fit" && fitEnabled && !actualEnabled && !hdrFillEnabled) || (act == "fill" && hdrFillEnabled && !actualEnabled) || (act == "actual" && actualEnabled))
 	if active {
 		roundFill(dc, r, rgb(31, 57, 65), 5)
 		stroke(dc, r, accent)
@@ -666,8 +666,10 @@ func launch(q request) {
 	if isPDF(q.path) && sdr==nil {
 		ctx,done:=pdfJobContext(q)
 		h,lim:=hwnd,previewLimit
+		session:=activePDF
+		w,hBound:=pdfPreviewBounds(q.full,lim,cw,ch)
 		go func(){
-			p,detail:=pdfDecodeDetailed(ctx,q,lim,0,0)
+			p,detail:=session.decodeInternal(ctx,q,lim,w,hBound,true)
 			done()
 			results<-result{req:q,p:p,pdfError:detail}
 			call(user,"PostMessageW",h,doneMsg,0,0)
@@ -759,7 +761,19 @@ func schedule() {
 	if p != nil && wantFull(p) {
 		launch(req(current, true))
 	}
-	if p == nil || isPDF(current) {
+	if p == nil {return}
+	if isPDF(current) {
+		// Only one background page at a time. Keep a slot free for a
+		// foreground request and prefer the current navigation direction.
+		if len(jobs)==0 {
+			for _,d:=range []int{pdfDirection,-pdfDirection} {
+				page:=pdfPage+d
+				if page<0||page>=pdfPageCount {continue}
+				near:=q;near.pdfPage=page
+				launch(near)
+				if len(jobs)!=0 {break}
+			}
+		}
 		return
 	}
 	for _, d := range []int{direction, -direction, 2 * direction, 3 * direction} {
@@ -840,6 +854,7 @@ func handleResults() {
 				if strings.EqualFold(current,r.req.path) {openPath(r.req.path)}
 				continue
 			}
+			if r.pdfError==errPDFSuperseded.Error() {continue}
 			if isPDF(current) && r.req==req(current,false) {pdfErrorDetail=r.pdfError}
 			if r.p == nil {
 				bad[r.req] = true
@@ -983,6 +998,7 @@ func showPath(path string) {
 		files = append(files, current)
 		index = len(files) - 1
 	}
+	if isPDF(current) {activePDF=newPDFSession(current);pdfDirection=1}
 	reviewView.open()
 	if reviewMode {
 		doc()
@@ -1012,7 +1028,7 @@ func step(d int) {
 	if isPDF(current) {setPDFPage(pdfPage+d);return}
 	j := index + d
 	if j >= 0 && j < len(files) {
-		direction = d
+		if d>0 {direction=1} else {direction=-1}
 		showPath(files[j])
 	}
 }
@@ -1634,6 +1650,9 @@ func contextMenu(l uintptr) {
 		flags = 0
 		if freePan { flags = 8 }
 		call(user, "AppendMenuW", menu, flags, 16, u("Free pan (middle / right drag)"))
+		flags=0
+		if wheelNavigate {flags=8}
+		call(user,"AppendMenuW",menu,flags,22,u("Navigate with mouse wheel (Ctrl+wheel to zoom)"))
 	}
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	appendUpdateMenu(menu)
@@ -1679,6 +1698,8 @@ func contextMenu(l uintptr) {
 		if panoramaActive() {pano.reset()}
 	case 19:
 		toggleContact()
+	case 22:
+		toggleWheelNavigation()
 	case updateCheckMenu:
 		startUpdateCheck(true)
 	case updateAutoMenu:
@@ -1742,6 +1763,8 @@ func action(a string) {
 		return
 	}
 	switch a {
+	case "wheelnav":
+		toggleWheelNavigation()
 	case "color":
 		colorMenu()
 	case "open":
@@ -2115,6 +2138,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		if draft != nil || erasing || marqueeActive || groupMoving {
 			return 0
 		}
+		if handleWheelNavigation(w) {return 0}
 		p := xy(l)
 		call(user, "ScreenToClient", h, ptr(&p))
 		delta := float64(int16(w>>16)) / 120
@@ -2278,6 +2302,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 	case 0x20a:
 		if contactActive() {contactWheel(w);return 0}
 		if panoramaActive() {pano.zoom(float64(int16(w>>16))/120);return 0}
+		if handleWheelNavigation(w) {return 0}
 		p := xy(l)
 		call(user, "ScreenToClient", canvas, ptr(&p))
 		zoomAt(relativeZoom(currentPixels())*math.Pow(1.18, float64(int16(w>>16))/120), p)

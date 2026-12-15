@@ -132,6 +132,7 @@ func nextContactTile() {
 	path,k,g,h:=sheet.path,sheet.look,sheet.generation,hwnd
 	page,preferCore,ch:=sheet.cancel,sheet.preferCore,sheetResults
 	if sheet.pdfCount>0 {
+		session:=activePDF
 		for i,t:=range sheet.tiles {
 			if t.done {continue}
 			pageIndex:=sheet.page*contactPageSize+i
@@ -140,7 +141,7 @@ func nextContactTile() {
 				ctx,cancel:=context.WithTimeout(context.Background(),45*time.Second)
 				defer cancel()
 				go func(){select{case <-page:cancel();case <-ctx.Done():}}()
-				if p:=pdfDecodeContext(ctx,request{path:path,pdfPage:pageIndex},contactThumbLimit,0,0);p!=nil {
+				if p,_:=session.decode(ctx,request{path:path,pdfPage:pageIndex},contactThumbLimit,0,0);p!=nil {
 					t.w,t.h,t.bgra=p.w,p.h,p.data
 				} else {t.failed=true}
 				t.done=true

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-// Only the last window placement is persisted; no filenames or user history.
+// Window placement and viewer wheel preference; no filenames or user history.
 type windowState struct {
 	Version    int    `json:"version"`
 	Monitor    string `json:"monitor"`
@@ -21,6 +21,7 @@ type windowState struct {
 	Height     int    `json:"height"`
 	DPI        int    `json:"dpi"`
 	Maximized  bool   `json:"maximized"`
+	WheelNavigate bool `json:"wheel_navigate,omitempty"`
 }
 type stateRect struct{ X, Y, W, H int }
 

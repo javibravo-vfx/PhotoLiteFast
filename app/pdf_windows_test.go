@@ -122,3 +122,84 @@ func TestPDFPageCacheIsolation(t *testing.T) {
 		t.Fatal("same page not reused")
 	}
 }
+
+func TestPDFPersistentSession(t *testing.T) {
+	exe, _ := os.Executable()
+	if _, err := os.Stat(filepath.Join(filepath.Dir(exe), "PhotoLiteFastPDFium.exe")); err != nil {
+		if os.Getenv("PHOTO_REQUIRE_PDF_HELPER") != "" {
+			t.Fatal(err)
+		}
+		t.Skip("PDFium not packaged")
+	}
+	path := createPDFTestFile(t)
+	s := newPDFSession(path)
+	defer func() {
+		s.cancel()
+		<-s.gate
+		s.stop()
+		s.gate <- struct{}{}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	var pid int
+	for _, page := range []int{0, 1, 0, 1} {
+		begin := time.Now()
+		p, err := s.render(ctx, request{path: path, pdfPage: page}, 1200, 1200, 900)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.pdfCount != 2 || p.w > 1200 || p.h > 900 {
+			t.Fatal("bad page metadata")
+		}
+		i := ((p.h/2)*p.w + p.w/2) * 4
+		if page == 0 && !(p.data[i+2] > 220 && p.data[i] < 30) || page == 1 && !(p.data[i] > 220 && p.data[i+2] < 30) {
+			t.Fatal("wrong page raster", page, p.data[i:i+4])
+		}
+		if pid == 0 {
+			pid = s.cmd.Process.Pid
+		} else if pid != s.cmd.Process.Pid {
+			t.Fatal("PDF reopened")
+		}
+		t.Logf("persistent page %d: %s", page+1, time.Since(begin))
+	}
+	// Same raster dimensions, fresh process and temporary file, for comparison.
+	for _, page := range []int{0, 1} {
+		begin := time.Now()
+		if _, err := pdfRenderWith(ctx, request{path: path, pdfPage: page}, 1200, 1200, 900, true); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("one-shot page %d: %s", page+1, time.Since(begin))
+	}
+}
+
+func TestPDFPhotoPagePerformance(t *testing.T) {
+	path := os.Getenv("PHOTO_PDF_PHOTO_FIXTURE")
+	if path == "" {
+		t.Skip("large embedded photo fixture not supplied")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	s := newPDFSession(path)
+	defer func() { s.cancel(); <-s.gate; s.stop(); s.gate <- struct{}{} }()
+	for page := 0; page < 3; page++ {
+		q := request{path: path, pdfPage: page}
+		start := time.Now()
+		// Previous beta rendered preview with a 2560-pixel long edge.
+		old, err := pdfRenderWith(ctx, q, 2560, 0, 0, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		previous := time.Since(start)
+		w, h := pdfPreviewBounds(false, 2560, 1920, 1080)
+		start = time.Now()
+		p, err := s.render(ctx, q, 2560, w, h)
+		if err != nil {
+			t.Fatal(err)
+		}
+		elapsed := time.Since(start)
+		if p.pdfCount != 3 || p.origW != old.origW || p.origH != old.origH || p.w > w || p.h > h {
+			t.Fatal("photo page dimensions")
+		}
+		t.Logf("large embedded photo %d: previous one-shot %s (%dx%d); session %s (%dx%d)", page+1, previous, old.w, old.h, elapsed, p.w, p.h)
+	}
+}

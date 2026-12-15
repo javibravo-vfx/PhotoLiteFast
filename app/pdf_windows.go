@@ -156,9 +156,10 @@ func pdfRenderWith(ctx context.Context, q request, limit, maxW, maxH int, pdfium
 	return sdrPixels(q, p), nil
 }
 
-// A page change immediately cancels obsolete foreground PDF renders. Do not
-// mark canceled requests as failed or publish their late pixels.
+// Closing or switching documents cancels obsolete renders. Page navigation
+// keeps nearby renders alive for the page cache.
 func cancelPDFJobs() {
+	closeActivePDF()
 	pdfJobs.Lock()
 	defer pdfJobs.Unlock()
 	for q := range jobs {
@@ -206,8 +207,9 @@ func setPDFPage(page int) {
 	}
 	finishInline(true)
 	cancelMark()
-	cancelPDFJobs()
+	if page > pdfPage {pdfDirection=1} else {pdfDirection=-1}
 	pdfPage = page
+	if activePDF!=nil {activePDF.wanted.Store(int32(page))}
 	pdfErrorDetail = ""
 	selectedIndex = -1
 	selectedGroup = nil

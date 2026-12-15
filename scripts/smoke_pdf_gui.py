@@ -15,9 +15,9 @@ def main():
         app=root/"portable"
         shutil.copytree(exe.parent,app)
         pdf=root/"PDF prueba – página.pdf"
-        im=Image.new("RGB",(1000,1600),"white")
+        im=Image.new("RGB",(4000,6400),"white")
         d=ImageDraw.Draw(im)
-        d.rectangle((40,40,960,1560),outline="blue",width=12)
+        d.rectangle((40,40,3960,6360),outline="blue",width=12)
         d.text((100,100),"Photo Lite Fast PDF GUI",fill="black")
         im.save(pdf,format="PDF",save_all=True,append_images=[Image.new("RGB",(1600,1000),"navy")])
         # This requires an actual painted page from the normal GUI executable.

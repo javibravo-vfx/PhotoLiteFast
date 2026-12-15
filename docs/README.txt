@@ -1,3 +1,8 @@
+V0.43.0-pdf.3 — FASTER PDF NAVIGATION
+- Reuse an isolated PDFium process and open document while navigating; transfer rendered pages through a pipe rather than temporary raster files.
+- Render previews to fit the viewport and prefetch adjacent pages. Full resolution remains available when zoomed.
+- "Wheel: pages" toggles previous/next page in the PDF toolbar. A checked context-menu setting also enables mouse-wheel navigation between photos. Ctrl+wheel always zooms; the preference is saved in the portable window settings.
+
 V0.43.0-pdf.2 — PDF RENDERER COMPATIBILITY FIX
 - Prefer the standalone PDFium renderer (Chromium PDF engine) and keep native Windows PDF as a fallback. PDFium is loaded only by the hidden worker; ordinary image opening does not use it.
 - Direct BGRA output avoids PNG re-encoding and supports Unicode paths via wide file access, independent of Windows.Storage.

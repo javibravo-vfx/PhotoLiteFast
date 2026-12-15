@@ -28,3 +28,21 @@ func pdfRenderBounds(full bool, limit, maxW, maxH int) (int, int) {
 	}
 	return w, h
 }
+
+// Screen-sized previews avoid rasterizing several times more pixels than can
+// be displayed at Fit. Keep a little headroom for small zooms and rounding.
+func pdfPreviewBounds(full bool, limit, cw, ch int) (int, int) {
+	if full || cw <= 0 || ch <= 0 {
+		return 0, 0
+	}
+	return min(limit, max(640, (cw*115+99)/100)), min(limit, max(640, (ch*115+99)/100))
+}
+
+// Mouse wheels can report fractional notches (precision mice/touchpads).
+func navigationWheelDelta(remainder, delta int) (steps, rest int) {
+	if remainder*delta < 0 {
+		remainder = 0
+	}
+	total := remainder + delta
+	return -(total / 120), total % 120
+}
