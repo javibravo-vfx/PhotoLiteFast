@@ -39,12 +39,12 @@ func requestNotes() {
 	case <-notesQueue:
 	default:
 	}
-	notesQueue <- notesRequest{current, reviewView.generation}
+	notesQueue <- notesRequest{currentReviewPath(), reviewView.generation}
 }
 
 func receiveNotes(r notesResult) {
 	// Never replace a document that was loaded/edited synchronously in Review mode.
-	if !reviewView.accepts(r.generation) || docKey(r.path) != docKey(current) || activeDoc() != nil {
+	if !reviewView.accepts(r.generation) || docKey(r.path) != docKey(currentReviewPath()) || activeDoc() != nil {
 		return
 	}
 	if r.err != nil {
@@ -52,9 +52,9 @@ func receiveNotes(r notesResult) {
 		return
 	}
 	if r.doc != nil {
-		k := docKey(current)
+		k := docKey(currentReviewPath())
 		reviewDocs[k] = r.doc
-		reviewPaths[k] = current
+		reviewPaths[k] = currentReviewPath()
 	}
 }
 

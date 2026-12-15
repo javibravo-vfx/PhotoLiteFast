@@ -48,14 +48,14 @@ func doc() *reviewDoc {
 	if current == "" {
 		return nil
 	}
-	k := docKey(current)
+	k := docKey(currentReviewPath())
 	if d := reviewDocs[k]; d != nil {
 		return d
 	}
 	d := &reviewDoc{Version: 1}
 	reviewDocs[k] = d
-	reviewPaths[k] = current
-	if saved, e := readNotes(current); e != nil {
+	reviewPaths[k] = currentReviewPath()
+	if saved, e := readNotes(currentReviewPath()); e != nil {
 		setCopyStatus("Could not read review notes", true)
 	} else if saved != nil {
 		*d = *saved
@@ -63,13 +63,13 @@ func doc() *reviewDoc {
 
 	return d
 }
-func activeDoc() *reviewDoc { return reviewDocs[docKey(current)] }
+func activeDoc() *reviewDoc { return reviewDocs[docKey(currentReviewPath())] }
 func saveNotes() {
 	d := doc()
 	if d == nil {
 		return
 	}
-	if e := writeNotes(current, d); e != nil {
+	if e := writeNotes(currentReviewPath(), d); e != nil {
 		setCopyStatus("Could not save notes: "+e.Error(), true)
 	} else if len(d.Marks) == 0 {
 		setCopyStatus("Review removed — no annotations", true)
@@ -1146,6 +1146,7 @@ func exportDialog(path string, format reviewExport) string {
 		suffix += "_4k"
 	}
 	name := strings.TrimSuffix(path, filepath.Ext(path)) + suffix + format.ext()
+	if isPDF(path) { name=fmt.Sprintf("%s_page_%04d%s%s",strings.TrimSuffix(path,filepath.Ext(path)),pdfPage+1,suffix,format.ext()) }
 	buf := make([]uint16, 32768)
 	copy(buf, utf16.Encode([]rune(name)))
 	filterStr := "PNG image\x00*.png\x00\x00"

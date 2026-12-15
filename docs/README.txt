@@ -1,3 +1,10 @@
+V0.43.0-pdf.1 — EXPERIMENTAL PDF VIEWER
+- Open PDFs in the same viewer with the native Windows PDF renderer in a separate, on-demand helper process. Keep PhotoLiteFastPDF.exe alongside PhotoLiteFast.exe.
+- Left/Right or Page Up/Down navigate pages; Home/End jump to the first/last page. Ctrl+Left/Right browses other files in the same folder.
+- Zoom, pan, high-resolution page rasterization (up to 6000 pixels on the long side), a paged contact sheet, page-specific review notes and PNG/JPG export.
+- Review notes are separate .pdf.page-XXXX.review.json files. The original PDF is never edited. Deletion and automatic updates are disabled for this PDF preview. Password-protected PDFs are not supported.
+- Experimental branch only: extract into a separate folder and keep the stable installation.
+
 V0.42.0 — DPX/CINEON, TGA, PSD AND DDS
 - New: DPX and Cineon (8/10/12/16-bit, filled and packed). Log scans open through the ACES ADX10 input transform (the ADX10_to_ACES2065-1 transform used by OpenColorIO) with ACES Rec.709 as the default display; Raw shows the log values. Linear and video DPX are decoded to linear Rec.709.
 - New Input profile: ADX10 (Cineon log). DPX/Cineon keep their own Input/Display settings, separate from EXR and HDR.

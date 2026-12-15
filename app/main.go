@@ -120,7 +120,7 @@ func com(obj uintptr, i int, args ...uintptr) uintptr {
 }
 func failed(v uintptr) bool { return int32(v) < 0 }
 
-var ext = map[string]bool{".exr": true, ".hdr": true, ".hdri": true, ".rgbe": true, ".pic": true, ".nrw": true, ".srf": true, ".sr2": true, ".pef": true, ".srw": true, ".rwl": true, ".3fr": true, ".iiq": true, ".erf": true, ".mrw": true, ".kdc": true, ".mos": true, ".x3f": true, ".jpg": true, ".jpeg": true, ".jpe": true, ".jfif": true, ".png": true, ".bmp": true, ".dib": true, ".gif": true, ".tif": true, ".tiff": true, ".ico": true, ".webp": true, ".heic": true, ".heif": true, ".avif": true, ".wdp": true, ".jxr": true, ".tga": true, ".psd": true, ".psb": true, ".dds": true, ".dpx": true, ".cin": true, ".dng": true, ".cr2": true, ".cr3": true, ".nef": true, ".arw": true, ".raf": true, ".orf": true, ".rw2": true}
+var ext = map[string]bool{".pdf": true, ".exr": true, ".hdr": true, ".hdri": true, ".rgbe": true, ".pic": true, ".nrw": true, ".srf": true, ".sr2": true, ".pef": true, ".srw": true, ".rwl": true, ".3fr": true, ".iiq": true, ".erf": true, ".mrw": true, ".kdc": true, ".mos": true, ".x3f": true, ".jpg": true, ".jpeg": true, ".jpe": true, ".jfif": true, ".png": true, ".bmp": true, ".dib": true, ".gif": true, ".tif": true, ".tiff": true, ".ico": true, ".webp": true, ".heic": true, ".heif": true, ".avif": true, ".wdp": true, ".jxr": true, ".tga": true, ".psd": true, ".psb": true, ".dds": true, ".dpx": true, ".cin": true, ".dng": true, ".cr2": true, ".cr3": true, ".nef": true, ".arw": true, ".raf": true, ".orf": true, ".rw2": true}
 
 func natural(a, b string) bool {
 	a, b = strings.ToLower(a), strings.ToLower(b)
@@ -459,6 +459,7 @@ type pixels struct {
 	info               os.FileInfo
 	linear             *linearImage
 	rawPreview         bool
+	pdfCount           int
 }
 type request struct {
 	path string
@@ -466,6 +467,7 @@ type request struct {
 	look colorLook
 	overscan bool
 	panorama bool
+	pdfPage int
 }
 type result struct {
 	req          request
@@ -510,6 +512,7 @@ func decode(q request, limit int) *pixels {
 }
 
 func decodeSized(q request, limit, maxW, maxH int) *pixels {
+	if isPDF(q.path) {return pdfDecode(q,limit,maxW,maxH)}
 	if isHDR(q.path) {
 		return decodeColor(q, limit, maxW, maxH)
 	}
@@ -659,6 +662,17 @@ func launch(q request) {
 		}
 	}
 	jobs[q] = true
+	if isPDF(q.path) && sdr==nil {
+		ctx,done:=pdfJobContext(q)
+		h,lim:=hwnd,previewLimit
+		go func(){
+			p:=pdfDecodeContext(ctx,q,lim,0,0)
+			done()
+			results<-result{req:q,p:p}
+			call(user,"PostMessageW",h,doneMsg,0,0)
+		}()
+		return
+	}
 	h := hwnd
 	lim := previewLimit
 	if isHDR(q.path) {
@@ -744,7 +758,7 @@ func schedule() {
 	if p != nil && wantFull(p) {
 		launch(req(current, true))
 	}
-	if p == nil {
+	if p == nil || isPDF(current) {
 		return
 	}
 	for _, d := range []int{direction, -direction, 2 * direction, 3 * direction} {
@@ -834,6 +848,7 @@ func handleResults() {
 			}
 			if r.req.path == current && r.req == req(current, r.req.full) && r.p != nil {
 				displayed = current
+				if isPDF(current) {pdfPageCount=r.p.pdfCount}
 				startupMark("first_decode_ready")
 				if isHDR(current) {
 					for k := range cache {
@@ -937,6 +952,14 @@ func showPath(path string) {
 	selectedIndex = -1
 	selectedGroup = nil
 	wasHDR := isHDR(current)
+	if isPDF(current) || isPDF(path) {
+		cancelPDFJobs()
+		pdfPage,pdfPageCount=0,0
+		if isPDF(path) {
+			for q:=range cache {if q.path==path {remove(q)}}
+			for q:=range bad {if q.path==path {delete(bad,q)}}
+		}
+	}
 	wasEmpty := current == ""
 	endHDRDrag()
 	current = path
@@ -982,6 +1005,7 @@ func showPath(path string) {
 	redraw()
 }
 func step(d int) {
+	if isPDF(current) {setPDFPage(pdfPage+d);return}
 	j := index + d
 	if j >= 0 && j < len(files) {
 		direction = d
@@ -1197,7 +1221,7 @@ func drawTiles(q request, p *pixels, d rectF) bool {
 func visible() (request, *pixels) {
 	q := req(current, false)
 	p := cache[q]
-	if p == nil && !bad[q] && displayed != "" {
+	if p == nil && !isPDF(current) && !isPDF(displayed) && !bad[q] && displayed != "" {
 		q, p = oldPreview(current)
 		if p == nil {
 			q, p = oldPreview(displayed)
@@ -1277,10 +1301,12 @@ func renderCPU(dc uintptr) bool {
 		if current != "" {
 			if !bad[req(current,false)] && dropLoadingDeferred(current) {return false}
 			msg = "Loading image…"
+			if isPDF(current) {msg="Loading PDF page…"}
 			sub = ""
 			if bad[req(current, false)] {
 				msg = "Could not open image"
 				sub = "A Windows codec may be missing"
+				if isPDF(current) {msg="Could not open PDF page";sub="Check the portable PDF helper, PDF password or file validity"}
 				if isHDR(current) {
 					sub = "Unsupported HDR/EXR encoding or memory limit"
 				}
@@ -1522,7 +1548,7 @@ func contextMenu(l uintptr) {
 		flags = 1
 	}
 	call(user, "AppendMenuW", menu, flags, 1, u("Copy image\tCtrl+C"))
-	if !reviewMode && !panoramaActive() {
+	if !reviewMode && !panoramaActive() && !isPDF(current) {
 		call(user, "AppendMenuW", menu, flags, 13, u("Move to Recycle Bin\tDel"))
 	}
 	if d := activeDoc(); !panoramaActive() && d != nil && len(d.Marks) > 0 {
@@ -1567,6 +1593,10 @@ func contextMenu(l uintptr) {
 			}
 			call(user, "AppendMenuW", menu, 0, 10, u("Delete selected\tDel"))
 		}
+	}
+	if isPDF(current) {
+		if canOpenContact() {call(user,"AppendMenuW",menu,0,19,u("View PDF page contact sheet"))}
+		if currentPixels()!=nil && !reviewMode {call(user,"AppendMenuW",menu,0,5,u("Export page as image..."))}
 	}
 	if isHDR(current) {
 		call(user, "AppendMenuW", menu, 0, 14, u("Color / image info..."))
@@ -1652,7 +1682,7 @@ func contextMenu(l uintptr) {
 func openDialog() {
 	buf := make([]uint16, 32768)
 	filter := []uint16{}
-	for _, c := range "Images\x00*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.avif;*.ico;*.tga;*.psd;*.psb;*.dds;*.exr;*.dpx;*.cin;*.hdr;*.hdri;*.rgbe;*.pic;*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.raf;*.orf;*.rw2;*.pef;*.srw;*.rwl;*.3fr;*.iiq;*.erf;*.mrw;*.kdc;*.mos;*.x3f\x00All files\x00*.*\x00\x00" {
+	for _, c := range "Images and PDF\x00*.pdf;*.jpg;*.jpeg;*.png;*.webp;*.bmp;*.gif;*.tif;*.tiff;*.heic;*.heif;*.avif;*.ico;*.tga;*.psd;*.psb;*.dds;*.exr;*.dpx;*.cin;*.hdr;*.hdri;*.rgbe;*.pic;*.dng;*.cr2;*.cr3;*.nef;*.nrw;*.arw;*.raf;*.orf;*.rw2;*.pef;*.srw;*.rwl;*.3fr;*.iiq;*.erf;*.mrw;*.kdc;*.mos;*.x3f\x00All files\x00*.*\x00\x00" {
 		filter = append(filter, uint16(c))
 	}
 	f := openFileName{Owner: hwnd, Filter: ptr(&filter[0]), FilterIndex: 1, File: ptr(&buf[0]), MaxFile: uint32(len(buf)), Flags: 0x80000 | 0x800 | 4 | 8 | 0x1000 | ofnDontAddToRecent}
@@ -1735,6 +1765,7 @@ func key(v, l uintptr) {
 	// Escape closes through the same guarded path as the title-bar X.
 	// Ignore autorepeat so cancelling a save prompt cannot reopen it.
 	if v == 0x1b {
+		if isPDF(current) && contactActive() {toggleContact();return}
 		if l&(1<<30) == 0 {call(user,"PostMessageW",hwnd,0x10,0,0)}
 		return
 	}
@@ -1766,14 +1797,18 @@ func key(v, l uintptr) {
 	}
 	switch v {
 	case 0x25, 0x21:
+		if isPDF(current) && call(user,"GetKeyState",0x11)&0x8000!=0 {if index>0 {showPath(files[index-1])};return}
 		step(-1)
 	case 0x27, 0x22, 0x20:
+		if isPDF(current) && call(user,"GetKeyState",0x11)&0x8000!=0 {if index>=0&&index+1<len(files) {showPath(files[index+1])};return}
 		step(1)
 	case 0x24:
+		if isPDF(current) {setPDFPage(0);return}
 		if len(files) > 0 {
 			showPath(files[0])
 		}
 	case 0x23:
+		if isPDF(current) {setPDFPage(pdfPageCount-1);return}
 		if len(files) > 0 {
 			showPath(files[len(files)-1])
 		}
@@ -2269,6 +2304,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 	case 2:
 		startupFlush()
 		shutting = true
+		if isPDF(current) {cancelPDFJobs()}
 		closeContact()
 		closePanorama()
 		destroyTitleLabel()

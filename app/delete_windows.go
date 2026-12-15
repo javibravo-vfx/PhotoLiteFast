@@ -34,6 +34,7 @@ type deleteResult struct {
 }
 
 func deleteImage() {
+	if isPDF(current) {setCopyStatus("PDF deletion is disabled in this preview",true);return}
 	if panoramaActive() || contactActive() {setCopyStatus("Return to 2D view before deleting the file",true);return}
 	if current == "" || reviewMode || pendingDeletes[docKey(current)] || closeAfterDelete {
 		return

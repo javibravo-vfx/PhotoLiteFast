@@ -3,6 +3,8 @@
 package main
 
 import (
+	"context"
+	"time"
 	"fmt"
 	"runtime"
 	"unsafe"
@@ -27,6 +29,7 @@ type sheetState struct {
 	cancel chan struct{}
 	batchTried bool
 	preferCore bool
+	pdfCount int
 }
 type sheetResult struct {
 	path string
@@ -52,19 +55,26 @@ func contactLayers() []string {
 	if p==nil || p.linear==nil || len(p.linear.Layers)<2 {return nil}
 	return p.linear.Layers
 }
-func canOpenContact() bool {return len(contactLayers())>1}
+func canOpenContact() bool {
+	if isPDF(current) {return !reviewMode && pdfPageCount>1}
+	return len(contactLayers())>1
+}
+func (s *sheetState) count() int {if s.pdfCount>0 {return s.pdfCount};return len(s.layers)}
 
 func toggleContact() {
 	if contactActive() {closeContact();schedule();redraw();return}
+	if !canOpenContact() {return}
 	layers:=contactLayers()
-	if len(layers)<2 {return}
 	if panoramaActive() {closePanorama()}
 	preferCore:=false
 	if p:=hdrImage();p!=nil&&p.linear!=nil {preferCore=p.linear.fromCore}
 	sheet=&sheetState{path:current,layers:append([]string(nil),layers...),preferCore:preferCore}
+	if isPDF(current) {sheet.pdfCount=pdfPageCount}
 	if sheetResults==nil {sheetResults=make(chan sheetResult,1)}
 	inspectSample=pixelReadout{}
-	contactPage(0)
+	initial:=0
+	if sheet.pdfCount>0 {initial=pdfPage/contactPageSize}
+	contactPage(initial)
 	call(user,"SetFocus",canvas)
 	redraw()
 }
@@ -78,14 +88,16 @@ func closeContact() {
 }
 func contactPage(page int) {
 	if sheet==nil {return}
-	page=max(0,min(contactPageCount(len(sheet.layers))-1,page))
+	page=max(0,min(contactPageCount(sheet.count())-1,page))
 	if sheet.cancel!=nil {close(sheet.cancel)}
 	sheet.cancel=make(chan struct{})
 	sheet.batchTried=false
 	sheet.page=page
-	first,last:=contactPageBounds(len(sheet.layers),page)
+	first,last:=contactPageBounds(sheet.count(),page)
 	sheet.tiles=make([]sheetThumb,last-first)
-	for i:=range sheet.tiles {sheet.tiles[i].layer=sheet.layers[first+i]}
+	for i:=range sheet.tiles {
+		if sheet.pdfCount>0 {sheet.tiles[i].layer=fmt.Sprintf("Page %d",first+i+1)} else {sheet.tiles[i].layer=sheet.layers[first+i]}
+	}
 	refreshContact()
 }
 func refreshContact() {
@@ -119,6 +131,26 @@ func nextContactTile() {
 	if sheet==nil || sheetBusy || shutting {return}
 	path,k,g,h:=sheet.path,sheet.look,sheet.generation,hwnd
 	page,preferCore,ch:=sheet.cancel,sheet.preferCore,sheetResults
+	if sheet.pdfCount>0 {
+		for i,t:=range sheet.tiles {
+			if t.done {continue}
+			pageIndex:=sheet.page*contactPageSize+i
+			sheetBusy=true
+			go func(i,pageIndex int,t sheetThumb){
+				ctx,cancel:=context.WithTimeout(context.Background(),45*time.Second)
+				defer cancel()
+				go func(){select{case <-page:cancel();case <-ctx.Done():}}()
+				if p:=pdfDecodeContext(ctx,request{path:path,pdfPage:pageIndex},contactThumbLimit,0,0);p!=nil {
+					t.w,t.h,t.bgra=p.w,p.h,p.data
+				} else {t.failed=true}
+				t.done=true
+				ch<-sheetResult{path:path,generation:g,index:i,tile:t,page:page}
+				call(user,"PostMessageW",h,sheetDoneMsg,0,0)
+			}(i,pageIndex,t)
+			return
+		}
+		return
+	}
 	if !sheet.batchTried {
 		sheet.batchTried=true
 		layers:=make([]string,len(sheet.tiles))
@@ -190,11 +222,12 @@ func contactArrows() (rect,rect) {
 func drawContact(dc uintptr) {
 	if sheet==nil {return}
 	fill(dc,R(0,0,cw,ch),rgb(19,19,19))
-	label:=fmt.Sprintf("Contact sheet   |   %d passes   |   Page %d / %d",len(sheet.layers),sheet.page+1,contactPageCount(len(sheet.layers)))
+	kind:="passes";if sheet.pdfCount>0 {kind="pages"}
+	label:=fmt.Sprintf("Contact sheet   |   %d %s   |   Sheet %d / %d",sheet.count(),kind,sheet.page+1,contactPageCount(sheet.count()))
 	text(dc,R(S(14),0,max(1,cw-S(95)),S(40)),label,rgb(190,190,195),smallFont,0)
 	prev,next:=contactArrows()
 	for i,r:=range []rect{prev,next} {
-		enabled:=(i==0 && sheet.page>0)||(i==1 && sheet.page+1<contactPageCount(len(sheet.layers)))
+		enabled:=(i==0 && sheet.page>0)||(i==1 && sheet.page+1<contactPageCount(sheet.count()))
 		col:=muted
 		if enabled {col=fg}
 		roundFill(dc,r,rgb(32,32,35),5)
@@ -223,7 +256,7 @@ func drawContact(dc uintptr) {
 			text(dc,area,label,muted,smallFont,1)
 		}
 		colour:=rgb(185,185,189)
-		if t.layer==look.Layer {colour=accent}
+		if (sheet.pdfCount==0 && t.layer==look.Layer) || (sheet.pdfCount>0 && sheet.page*contactPageSize+i==pdfPage) {colour=accent}
 		text(dc,R(b.X+S(7),b.Y+b.H-S(25),b.W-S(14),S(22)),t.layer,colour,smallFont,1)
 	}
 }
@@ -246,9 +279,14 @@ func contactSelect(pt point) {
 	if sheet==nil {return}
 	prev,next:=contactArrows()
 	if prev.inside(pt) {if sheet.page>0 {contactPage(sheet.page-1)};return}
-	if next.inside(pt) {if sheet.page+1<contactPageCount(len(sheet.layers)) {contactPage(sheet.page+1)};return}
+	if next.inside(pt) {if sheet.page+1<contactPageCount(sheet.count()) {contactPage(sheet.page+1)};return}
 	for i,b:=range contactBoxes() {
 		if R(b.X,b.Y,b.W,b.H).inside(pt) {
+			if sheet.pdfCount>0 {
+				page:=sheet.page*contactPageSize+i
+				closeContact()
+				setPDFPage(page);schedule();redraw();return
+			}
 			layer:=sheet.tiles[i].layer
 			closeContact()
 			k:=look;k.Layer=layer
@@ -269,11 +307,11 @@ func contactKey(v,l uintptr) bool {
 	case 0x25,0x26,0x21:
 		if sheet.page>0 {contactPage(sheet.page-1)}
 	case 0x27,0x28,0x22,0x20:
-		if sheet.page+1<contactPageCount(len(sheet.layers)) {contactPage(sheet.page+1)}
+		if sheet.page+1<contactPageCount(sheet.count()) {contactPage(sheet.page+1)}
 	case 0x24:
 		contactPage(0)
 	case 0x23:
-		contactPage(contactPageCount(len(sheet.layers))-1)
+		contactPage(contactPageCount(sheet.count())-1)
 	case 0x2e,0x4f,0x46,0x48,0x31,0x61,0x30,0x60,0x6b,0xbb,0x6d,0xbd:
 	default:return false
 	}
@@ -285,7 +323,7 @@ func contactWheel(w uintptr) {
 	delta:=int(int16(w>>16))
 	page:=sheet.page
 	if delta>0 && page>0 {contactPage(page-1)}
-	if delta<0 && page+1<contactPageCount(len(sheet.layers)) {contactPage(page+1)}
+	if delta<0 && page+1<contactPageCount(sheet.count()) {contactPage(page+1)}
 }
 func contactContextMenu(l uintptr) {
 	if sheet==nil {return}
@@ -297,11 +335,11 @@ func contactContextMenu(l uintptr) {
 	call(user,"AppendMenuW",m,0,1,u("Return to 2D view"))
 	fl:=uintptr(0);if sheet.page==0 {fl=1}
 	call(user,"AppendMenuW",m,fl,2,u("Previous page"))
-	fl=0;if sheet.page+1>=contactPageCount(len(sheet.layers)) {fl=1}
+	fl=0;if sheet.page+1>=contactPageCount(sheet.count()) {fl=1}
 	call(user,"AppendMenuW",m,fl,3,u("Next page"))
 	switch call(user,"TrackPopupMenu",m,0x100|0x80|2,n(int(p.X)),n(int(p.Y)),0,hwnd,0) {
 	case 1:toggleContact()
 	case 2:if sheet!=nil && sheet.page>0 {contactPage(sheet.page-1)}
-	case 3:if sheet!=nil && sheet.page+1<contactPageCount(len(sheet.layers)) {contactPage(sheet.page+1)}
+	case 3:if sheet!=nil && sheet.page+1<contactPageCount(sheet.count()) {contactPage(sheet.page+1)}
 	}
 }

@@ -24,7 +24,7 @@ func appliedCrop() image.Rectangle {
 }
 func cropForPixels(p *pixels) image.Rectangle {
 	if p == nil || (p.linear != nil && p.linear.ViewWindow != p.linear.DisplayWindow) { return image.Rectangle{} }
-	return reviewCrops[docKey(current)].Intersect(image.Rect(0,0,p.origW,p.origH))
+	return reviewCrops[docKey(currentReviewPath())].Intersect(image.Rect(0,0,p.origW,p.origH))
 }
 func visibleCrop(p *pixels) image.Rectangle {
 	if reviewMode && reviewTool == "crop" || (showEXROverscan && isEXR(current) && !reviewMode) { return image.Rectangle{} }
@@ -64,7 +64,7 @@ func cancelCropDrag() {
 func finishCrop(apply bool) {
 	cancelCropDrag()
 	if apply && !cropDraft.Empty() {
-		reviewCrops[docKey(current)] = cropDraft
+		reviewCrops[docKey(currentReviewPath())] = cropDraft
 	}
 	cropDraft = image.Rectangle{}
 	reviewTool = "pan"
@@ -72,7 +72,7 @@ func finishCrop(apply bool) {
 }
 func resetCrop() {
 	cancelCropDrag()
-	delete(reviewCrops, docKey(current))
+	delete(reviewCrops, docKey(currentReviewPath()))
 	cropDraft = image.Rectangle{}
 	redraw()
 }

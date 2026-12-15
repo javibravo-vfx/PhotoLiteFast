@@ -2,7 +2,7 @@ name: Build Windows
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/pdf-viewer]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -217,6 +217,24 @@ jobs:
             if ($imports -match '(?i)\b(?:MSVCP|VCRUNTIME|CONCRT)14[0-9_]*\.dll\b') { throw "Unexpected dynamic MSVC runtime dependency" }
           }
 
+      - name: Build native Windows PDF helper
+        shell: pwsh
+        run: |
+          $vswhere = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { throw "Visual Studio C++ tools unavailable" }
+          $env:PLF_VS = $vs
+          @'
+          @echo off
+          call "%PLF_VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DWIN32_LEAN_AND_MEAN engines\pdf\pdf_worker.cpp /Fe:portable-extended\PhotoLiteFastPDF.exe /link windowsapp.lib
+          exit /b %errorlevel%
+          '@ | Set-Content -Encoding ASCII build-pdf-helper.cmd
+          cmd.exe /d /c build-pdf-helper.cmd
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path portable-extended/PhotoLiteFastPDF.exe)) { throw "Native PDF helper compilation failed" }
+          "Native Windows PDF worker: $((Get-Item portable-extended/PhotoLiteFastPDF.exe).Length) bytes" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
       - name: Smoke test actual Windows decoder
         shell: pwsh
         run: |
@@ -232,6 +250,9 @@ jobs:
           & ./portable-extended/smoke-test.exe '-test.run=^$' '-test.bench=^BenchmarkCore(Multichannel|ContactSheet)$' '-test.benchtime=3x' '-test.count=1' '-test.benchmem' | Tee-Object -FilePath exr-benchmark.txt
           if ($LASTEXITCODE -ne 0) { throw "EXR benchmark failed" }
           Get-Content exr-benchmark.txt | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          $env:PHOTO_REQUIRE_PDF_HELPER = "1"
+          & ./portable-extended/smoke-test.exe '-test.v' '-test.run=^TestPDF'
+          if ($LASTEXITCODE -ne 0) { throw "Native PDF smoke test failed" }
           Remove-Item portable-extended/smoke-test.exe
 
       - name: Create portable ZIP
@@ -242,7 +263,7 @@ jobs:
           Move-Item -LiteralPath portable-extended -Destination PhotoLiteFast
           Compress-Archive -Path PhotoLiteFast -DestinationPath $asset -CompressionLevel Optimal -Force
           # Verify the actual archive, not just the staging directory.
-          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert all(n.startswith('PhotoLiteFast/') for n in names), names; assert 'PhotoLiteFast/PhotoLiteFast.exe' in names; assert 'PhotoLiteFast/README.txt' in names; assert 'PhotoLiteFast/ACES-LICENSE.txt' in names; assert any(n.startswith('PhotoLiteFast/licenses/') for n in names); assert any(n.startswith('PhotoLiteFast/OpenEXRCore') and n.endswith('.dll') for n in names); assert z.testzip() is None" $asset
+          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert all(n.startswith('PhotoLiteFast/') for n in names), names; assert 'PhotoLiteFast/PhotoLiteFast.exe' in names; assert 'PhotoLiteFast/README.txt' in names; assert 'PhotoLiteFast/PhotoLiteFastPDF.exe' in names; assert 'PhotoLiteFast/ACES-LICENSE.txt' in names; assert any(n.startswith('PhotoLiteFast/licenses/') for n in names); assert any(n.startswith('PhotoLiteFast/OpenEXRCore') and n.endswith('.dll') for n in names); assert z.testzip() is None" $asset
           if ($LASTEXITCODE -ne 0) { throw "Portable ZIP layout verification failed" }
 
       - uses: actions/upload-artifact@v4
@@ -335,8 +356,38 @@ jobs:
             exr-benchmark.txt
           if-no-files-found: warn
 
+      - name: Compare ordinary image startup with unchanged main
+        if: github.ref == 'refs/heads/feature/pdf-viewer'
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          python -m pip install "Pillow==11.3.0"
+          if ($LASTEXITCODE -ne 0) { throw "Pillow install failed" }
+          git fetch --depth=1 origin b973d75cac829107a86cd17e0f42a94c80b9664e
+          if ($LASTEXITCODE -ne 0) { throw "Baseline fetch failed" }
+          $baseline = Join-Path $env:RUNNER_TEMP plf-pdf-baseline
+          git worktree add --detach $baseline FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw "Baseline checkout failed" }
+          Push-Location $baseline
+          try {
+            python scripts/build_resources.py
+            if ($LASTEXITCODE -ne 0) { throw "Baseline resources failed" }
+            go build -trimpath -ldflags="-s -w -H windowsgui" -o PhotoLiteFast.exe ./app
+            if ($LASTEXITCODE -ne 0) { throw "Baseline build failed" }
+          } finally { Pop-Location }
+          python scripts/benchmark_pdf_beta_windows.py --stable "$baseline/PhotoLiteFast.exe" --candidate PhotoLiteFast/PhotoLiteFast.exe
+          if ($LASTEXITCODE -ne 0) { throw "Startup benchmark failed" }
+          Get-Content pdf-startup-results.md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - uses: actions/upload-artifact@v4
+        if: always() && github.ref == 'refs/heads/feature/pdf-viewer'
+        with:
+          name: PDF-beta-startup-comparison
+          path: pdf-startup-results.*
+          if-no-files-found: warn
+
       - name: Publish portable ZIP only
-        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+        if: startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/pdf-viewer'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -345,6 +396,7 @@ jobs:
           $asset = "PhotoLiteFast_$($version)_Windows_x64_Portable.zip"
           $tag = $env:RELEASE_TAG
           $title = "Photo Lite Fast $version — Windows x64 Portable"
+          if ($env:GITHUB_REF -eq "refs/heads/feature/pdf-viewer" -and $version -notmatch "-pdf\.") { throw "PDF branch requires beta version" }
           gh release view $tag --json tagName 2>$null
           if ($LASTEXITCODE -ne 0) {
             python scripts/release_notes.py $tag

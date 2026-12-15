@@ -158,7 +158,7 @@ func sdrPixels(q request, p *pixels) *pixels {
 // Reuse the immutable decoded bytes when switching SDR channels. No second WIC decode.
 func cachedSDR(q request) *pixels {
 	for k, p := range cache {
-		if k.path == q.path && k.full == q.full && p != nil && p.linear == nil {
+		if k.path == q.path && k.full == q.full && k.pdfPage==q.pdfPage && p != nil && p.linear == nil {
 			v := *p
 			if v.source != nil {
 				v.data = v.source
@@ -174,6 +174,7 @@ var inspectSample pixelReadout
 
 func req(path string, full bool) request {
 	r := request{path: path, full: full}
+	if isPDF(path) && path==current {r.pdfPage=pdfPage}
 	if isHDR(path) {
 		r.look = resolvedLookForPath(path, lookForPath(path))
 		r.panorama = path == current && panoramaActive()
@@ -472,7 +473,7 @@ func oldPreview(path string) (request, *pixels) {
 	var q request
 	var best uint64
 	for k, p := range cache {
-		if k.path == path && !k.full && k.panorama == req(path,false).panorama && p != nil && touched[k] >= best {
+		if k.path == path && !k.full && k.pdfPage==req(path,false).pdfPage && k.panorama == req(path,false).panorama && p != nil && touched[k] >= best {
 			q = k
 			best = touched[k]
 		}
@@ -482,6 +483,7 @@ func oldPreview(path string) (request, *pixels) {
 
 // Don't repeatedly decode/evict oversized HDR neighbours when the cache is full.
 func canPrefetch(path string, p *pixels) bool {
+	if isPDF(path) {return false}
 	if !isHDR(path) && p.linear == nil {
 		return true
 	}

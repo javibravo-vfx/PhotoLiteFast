@@ -105,7 +105,12 @@ func drawHDRTop(dc uintptr) {
 	}
 	hdrButton(dc, l.full, "full", "full", "", "Fullscreen (F11)", enabled)
 	if !hdr {
-
+		if isPDF(current) && canOpenContact() {
+			b:=hdrBox{l.inspect.x+l.inspect.w+6,8,29,28}
+			tip:="PDF page contact sheet";if contactActive() {tip="Return to PDF page"}
+			hdrButton(dc,b,"hdrcontact","contactsheet","",tip,true)
+			if contactActive() {stroke(dc,hdrRect(b),accent)}
+		}
 		return
 	}
 	hdrButton(dc, l.reset, "hdrreset", "rvundo", "", "Reset color settings", enabled)
@@ -236,6 +241,7 @@ func drawHDRBottom(dc uintptr) {
 		meta = typ + " | Loading…"
 		count = fmt.Sprintf("%d / %d", index+1, len(files))
 	}
+	if isPDF(current) {count="—";if pdfPageCount>0 {count=fmt.Sprintf("%d / %d",pdfPage+1,pdfPageCount)}}
 	if p != nil {
 		meta = fmt.Sprintf("%s | %d × %d", typ, p.origW, p.origH)
 		if p.linear != nil {
@@ -256,6 +262,7 @@ func drawHDRBottom(dc uintptr) {
 		}
 	} else if current != "" && bad[req(current, false)] {
 		meta = "Could not open image"
+		if isPDF(current) {meta="Could not open PDF page"}
 	}
 	if copyStatus != "" {
 		meta = copyStatus
@@ -292,9 +299,11 @@ func drawHDRBottom(dc uintptr) {
 		if showEXROverscan && !reviewMode { stroke(dc, hdrRect(b), accent) }
 	}
 	drawBottomMetadata(dc,hdrRect(l.meta),meta)
-	hdrButton(dc, l.previous, "prev", "prev", "", "Previous (Left)", index > 0)
+	prev,next:=index>0,index>=0&&index<len(files)-1
+	if isPDF(current) {prev,next=pdfNavBounds()}
+	hdrButton(dc, l.previous, "prev", "prev", "", "Previous (Left)", prev)
 	text(dc, hdrRect(l.count), count, muted, smallFont, 1)
-	hdrButton(dc, l.next, "next", "next", "", "Next (Right)", index >= 0 && index < len(files)-1)
+	hdrButton(dc, l.next, "next", "next", "", "Next (Right)", next)
 	if !hdr {
 		return
 	}
@@ -374,7 +383,7 @@ func endHDRDrag() {
 	}
 }
 func hdrAction(a string) bool {
-	if !isHDR(current) && a != "hdrinspect" && a != "hdrchannel" {
+	if !isHDR(current) && a != "hdrinspect" && a != "hdrchannel" && !(isPDF(current) && a=="hdrcontact") {
 		return false
 	}
 	k := look

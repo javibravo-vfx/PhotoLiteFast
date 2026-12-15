@@ -56,6 +56,7 @@ func saveUpdatePrefs(p updatePrefs) error {
 	return os.Rename(name,path)
 }
 func startUpdateCheck(manual bool) {
+	if strings.Contains(releaseVersion,"-pdf.") {if manual {updateMessage("PDF preview: install a newer beta in a separate folder.",0x40)};return}
 	if updaterBusy {if manual {setCopyStatus("Update operation already running",true)};return}
 	updaterBusy=true
 	if updaterResults==nil {updaterResults=make(chan updateResult,1)}
@@ -73,6 +74,7 @@ func startUpdateCheck(manual bool) {
 	}()
 }
 func toggleAutomaticUpdates() {
+	if strings.Contains(releaseVersion,"-pdf.") {updateMessage("Automatic updates are disabled in the PDF preview.",0x40);return}
 	if updaterBusy {setCopyStatus("Wait for the current update check",true);return}
 	if !updaterPrefsReady {updaterPrefs=readUpdatePrefs();updaterPrefsReady=true}
 	p:=updaterPrefs;p.Auto=!p.Auto
