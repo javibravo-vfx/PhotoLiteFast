@@ -235,10 +235,38 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path portable-extended/PhotoLiteFastPDF.exe)) { throw "Native PDF helper compilation failed" }
           "Native Windows PDF worker: $((Get-Item portable-extended/PhotoLiteFastPDF.exe).Length) bytes" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
+      - name: Build isolated PDFium renderer
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "pdfium-win-x64.tgz"
+          $sdk = Join-Path $env:RUNNER_TEMP "pdfium-8206"
+          Invoke-WebRequest -Uri "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8206/pdfium-win-x64.tgz" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant() -ne "6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489") { throw "PDFium archive checksum mismatch" }
+          New-Item -ItemType Directory -Path $sdk -Force | Out-Null
+          tar -xzf $archive -C $sdk
+          if ($LASTEXITCODE -ne 0) { throw "PDFium extraction failed" }
+          $env:PLF_PDFIUM = $sdk
+          $vswhere = Join-Path ([Environment]::GetEnvironmentVariable('ProgramFiles(x86)')) 'Microsoft Visual Studio/Installer/vswhere.exe'
+          $env:PLF_VS = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          @'
+          @echo off
+          call "%PLF_VS%\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          if errorlevel 1 exit /b 1
+          cl /nologo /std:c++17 /EHsc /O2 /MT /DWIN32_LEAN_AND_MEAN /DWIN32 /I"%PLF_PDFIUM%\include" engines\pdf\pdfium_worker.cpp /Fe:portable-extended\PhotoLiteFastPDFium.exe /link "%PLF_PDFIUM%\lib\pdfium.dll.lib"
+          exit /b %errorlevel%
+          '@ | Set-Content -Encoding ASCII build-pdfium-helper.cmd
+          cmd.exe /d /c build-pdfium-helper.cmd
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path portable-extended/PhotoLiteFastPDFium.exe)) { throw "PDFium helper compilation failed" }
+          Copy-Item "$sdk/bin/pdfium.dll" portable-extended/
+          New-Item -ItemType Directory -Path portable-extended/licenses/pdfium -Force | Out-Null
+          Copy-Item "$sdk/LICENSE" portable-extended/licenses/pdfium/LICENSE
+          Copy-Item "$sdk/licenses/*" portable-extended/licenses/pdfium/
+          "PDFium chromium/8206 SHA256 verified; runs only in PhotoLiteFastPDFium.exe." | Out-File -FilePath portable-extended/PORTABLE.txt -Append -Encoding utf8
+
       - name: Smoke test actual Windows decoder
         shell: pwsh
         run: |
-          python -m pip install "OpenEXR==3.5.2" "numpy==2.2.6"
+          python -m pip install "OpenEXR==3.5.2" "numpy==2.2.6" "Pillow==11.3.0"
           if ($LASTEXITCODE -ne 0) { throw "Fixture generator install failed" }
           python tests/create_extended_fixtures.py
           if ($LASTEXITCODE -ne 0) { throw "Fixture generation failed" }
@@ -254,6 +282,8 @@ jobs:
           & ./portable-extended/smoke-test.exe '-test.v' '-test.run=^TestPDF'
           if ($LASTEXITCODE -ne 0) { throw "Native PDF smoke test failed" }
           Remove-Item portable-extended/smoke-test.exe
+          python scripts/smoke_pdf_gui.py --exe portable-extended/PhotoLiteFast.exe
+          if ($LASTEXITCODE -ne 0) { throw "PDF application GUI smoke test failed" }
 
       - name: Create portable ZIP
         shell: pwsh
@@ -263,7 +293,7 @@ jobs:
           Move-Item -LiteralPath portable-extended -Destination PhotoLiteFast
           Compress-Archive -Path PhotoLiteFast -DestinationPath $asset -CompressionLevel Optimal -Force
           # Verify the actual archive, not just the staging directory.
-          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert all(n.startswith('PhotoLiteFast/') for n in names), names; assert 'PhotoLiteFast/PhotoLiteFast.exe' in names; assert 'PhotoLiteFast/README.txt' in names; assert 'PhotoLiteFast/PhotoLiteFastPDF.exe' in names; assert 'PhotoLiteFast/ACES-LICENSE.txt' in names; assert any(n.startswith('PhotoLiteFast/licenses/') for n in names); assert any(n.startswith('PhotoLiteFast/OpenEXRCore') and n.endswith('.dll') for n in names); assert z.testzip() is None" $asset
+          python -c "import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); names=z.namelist(); assert all(n.startswith('PhotoLiteFast/') for n in names), names; assert 'PhotoLiteFast/PhotoLiteFast.exe' in names; assert 'PhotoLiteFast/README.txt' in names; assert 'PhotoLiteFast/PhotoLiteFastPDF.exe' in names; assert 'PhotoLiteFast/PhotoLiteFastPDFium.exe' in names; assert 'PhotoLiteFast/pdfium.dll' in names; assert 'PhotoLiteFast/licenses/pdfium/LICENSE' in names; assert 'PhotoLiteFast/ACES-LICENSE.txt' in names; assert any(n.startswith('PhotoLiteFast/licenses/') for n in names); assert any(n.startswith('PhotoLiteFast/OpenEXRCore') and n.endswith('.dll') for n in names); assert z.testzip() is None" $asset
           if ($LASTEXITCODE -ne 0) { throw "Portable ZIP layout verification failed" }
 
       - uses: actions/upload-artifact@v4

@@ -483,6 +483,7 @@ type result struct {
 	notes        *notesResult
 	deletion     *deleteResult
 	startupDirectory bool
+	pdfError string
 }
 
 var results = make(chan result, 16)
@@ -666,9 +667,9 @@ func launch(q request) {
 		ctx,done:=pdfJobContext(q)
 		h,lim:=hwnd,previewLimit
 		go func(){
-			p:=pdfDecodeContext(ctx,q,lim,0,0)
+			p,detail:=pdfDecodeDetailed(ctx,q,lim,0,0)
 			done()
-			results<-result{req:q,p:p}
+			results<-result{req:q,p:p,pdfError:detail}
 			call(user,"PostMessageW",h,doneMsg,0,0)
 		}()
 		return
@@ -839,6 +840,7 @@ func handleResults() {
 				if strings.EqualFold(current,r.req.path) {openPath(r.req.path)}
 				continue
 			}
+			if isPDF(current) && r.req==req(current,false) {pdfErrorDetail=r.pdfError}
 			if r.p == nil {
 				bad[r.req] = true
 			} else {
@@ -899,6 +901,7 @@ func openResolvedPath(path string,fi os.FileInfo,statErr error) {
 	if isEXR(path)&&statErr==nil&&fi!=nil {changed=invalidateEXRRevision(path,fi)}
 	if pendingDeletes[docKey(path)] || current != "" && strings.EqualFold(current, path) {
 		if changed {schedule();redraw()}
+		if isPDF(path)&&bad[req(current,false)] {delete(bad,req(current,false));pdfErrorDetail="";schedule();redraw()}
 		return
 	}
 	if current == "" || !strings.EqualFold(folderDir, filepath.Dir(path)) {
@@ -955,6 +958,7 @@ func showPath(path string) {
 	if isPDF(current) || isPDF(path) {
 		cancelPDFJobs()
 		pdfPage,pdfPageCount=0,0
+		pdfErrorDetail=""
 		if isPDF(path) {
 			for q:=range cache {if q.path==path {remove(q)}}
 			for q:=range bad {if q.path==path {delete(bad,q)}}
@@ -1306,7 +1310,7 @@ func renderCPU(dc uintptr) bool {
 			if bad[req(current, false)] {
 				msg = "Could not open image"
 				sub = "A Windows codec may be missing"
-				if isPDF(current) {msg="Could not open PDF page";sub="Check the portable PDF helper, PDF password or file validity"}
+				if isPDF(current) {msg="Could not open PDF page";sub=pdfErrorDetail;if sub=="" {sub="Check the portable PDF helper, PDF password or file validity"}}
 				if isHDR(current) {
 					sub = "Unsupported HDR/EXR encoding or memory limit"
 				}
@@ -1314,7 +1318,9 @@ func renderCPU(dc uintptr) bool {
 		}
 		if dropTraceActive && msg == "Loading image…" {startupMark("drop_loading_drawn")}
 		text(dc, R(0, ch/2-S(42), cw, S(36)), msg, fg, titleFont, 1)
-		text(dc, R(0, ch/2, cw, S(30)), sub, muted, font, 1)
+		if isPDF(current) && strings.Contains(sub,"\n") {
+			for i,line:=range strings.Split(sub,"\n") {text(dc,R(S(8),ch/2+i*S(28),max(1,cw-S(16)),S(28)),line,muted,font,1)}
+		} else {text(dc, R(0, ch/2, cw, S(30)), sub, muted, font, 1)}
 		return false
 	}
 	if q == req(current, false) && wantFull(p) {

@@ -4,10 +4,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // Minimal two-page vector PDF, independent of Python packages and with
@@ -48,39 +50,63 @@ func TestPDFNativeRenderer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = os.Stat(filepath.Join(filepath.Dir(exe), "PhotoLiteFastPDF.exe")); err != nil {
-		if os.Getenv("PHOTO_REQUIRE_PDF_HELPER") != "" {
-			t.Fatal(err)
-		}
-		t.Skip("native PDF helper not packaged alongside test executable")
-	}
 	path := createPDFTestFile(t)
-	first := pdfDecode(request{path: path}, 600, 0, 0)
-	second := pdfDecode(request{path: path, pdfPage: 1}, 600, 0, 0)
-	if first == nil || second == nil {
-		t.Fatal("native PDF render failed")
+	for _, backend := range []struct {
+		name   string
+		pdfium bool
+	}{{"PhotoLiteFastPDFium.exe", true}, {"PhotoLiteFastPDF.exe", false}} {
+		t.Run(backend.name, func(t *testing.T) {
+			if _, err := os.Stat(filepath.Join(filepath.Dir(exe), backend.name)); err != nil {
+				if os.Getenv("PHOTO_REQUIRE_PDF_HELPER") != "" {
+					t.Fatal(err)
+				}
+				t.Skip("PDF helper not packaged")
+			}
+			render := func(page int, full bool, limit int) (*pixels, error) {
+				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+				defer cancel()
+				return pdfRenderWith(ctx, request{path: path, pdfPage: page, full: full}, limit, 0, 0, backend.pdfium)
+			}
+			first, e := render(0, false, 600)
+			if e != nil {
+				t.Fatal(e)
+			}
+			second, e := render(1, false, 600)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if first.pdfCount != 2 || second.pdfCount != 2 || first.w >= first.h || second.w <= second.h {
+				t.Fatal("page count or aspect ratio")
+			}
+			if first.origH != pdfFullLimit || second.origW != pdfFullLimit {
+				t.Fatal("stable full-size coordinates")
+			}
+			checkColor := func(p *pixels, red bool) {
+				i := ((p.h/2)*p.w + p.w/2) * 4
+				if red && !(p.data[i+2] > 220 && p.data[i] < 30) || !red && !(p.data[i] > 220 && p.data[i+2] < 30) {
+					t.Fatalf("wrong page pixels: %v", p.data[i:i+4])
+				}
+			}
+			checkColor(first, true)
+			checkColor(second, false)
+			high, e := render(1, true, 0)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if high.w != high.origW || high.h != high.origH {
+				t.Fatal("full-resolution render failed")
+			}
+			checkColor(high, false)
+			if p, e := render(2, false, 600); p != nil || e == nil {
+				t.Fatal("invalid page succeeded")
+			}
+		})
 	}
-	if first.pdfCount != 2 || second.pdfCount != 2 || first.w >= first.h || second.w <= second.h {
-		t.Fatal("page count or aspect ratio")
-	}
-	if first.origH != pdfFullLimit || second.origW != pdfFullLimit {
-		t.Fatal("stable full-size page coordinates")
-	}
-	checkColor := func(p *pixels, red bool) {
-		i := ((p.h/2)*p.w + p.w/2) * 4
-		if red && !(p.data[i+2] > 220 && p.data[i] < 30) || !red && !(p.data[i] > 220 && p.data[i+2] < 30) {
-			t.Fatalf("wrong page pixels: %v", p.data[i:i+4])
+	if os.Getenv("PHOTO_REQUIRE_PDF_HELPER") != "" {
+		p, detail := pdfDecodeDetailed(context.Background(), request{path: path}, 600, 0, 0)
+		if p == nil {
+			t.Fatal(detail)
 		}
-	}
-	checkColor(first, true)
-	checkColor(second, false)
-	high := pdfDecode(request{path: path, pdfPage: 1, full: true}, 0, 0, 0)
-	if high == nil || high.w != high.origW || high.h != high.origH {
-		t.Fatal("full-resolution render failed")
-	}
-	checkColor(high, false)
-	if p := pdfDecode(request{path: path, pdfPage: 2}, 600, 0, 0); p != nil {
-		t.Fatal("invalid page succeeded")
 	}
 }
 

@@ -1,3 +1,10 @@
+V0.43.0-pdf.2 — PDF RENDERER COMPATIBILITY FIX
+- Prefer the standalone PDFium renderer (Chromium PDF engine) and keep native Windows PDF as a fallback. PDFium is loaded only by the hidden worker; ordinary image opening does not use it.
+- Direct BGRA output avoids PNG re-encoding and supports Unicode paths via wide file access, independent of Windows.Storage.
+- Show distinct PDFium and Windows PDF failure diagnostics. Reopening the same failed document retries.
+- Keep PhotoLiteFastPDFium.exe, pdfium.dll, PhotoLiteFastPDF.exe and PhotoLiteFast.exe together. Open the normal PhotoLiteFast.exe; workers are automatic.
+- PDF preview remains a separate experimental prerelease; use a separate directory.
+
 V0.43.0-pdf.1 — EXPERIMENTAL PDF VIEWER
 - Open PDFs in the same viewer with the native Windows PDF renderer in a separate, on-demand helper process. Keep PhotoLiteFastPDF.exe alongside PhotoLiteFast.exe.
 - Left/Right or Page Up/Down navigate pages; Home/End jump to the first/last page. Ctrl+Left/Right browses other files in the same folder.

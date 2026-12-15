@@ -6,7 +6,7 @@
 
 ## Download
 
-**Experimental PDF preview:** [Download beta ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v0.43.0-pdf.1/PhotoLiteFast_0.43.0-pdf.1_Windows_x64_Portable.zip) (once the Windows build passes). Extract into a separate folder; keep the PDF helper alongside the EXE.
+**Experimental PDF preview:** [Download beta ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v0.43.0-pdf.2/PhotoLiteFast_0.43.0-pdf.2_Windows_x64_Portable.zip) (once the Windows build passes). Extract into a separate folder; keep the PDF helpers and PDFium DLL alongside the EXE.
 
 | Platform | Direct download |
 | :--- | :--- |
@@ -23,7 +23,7 @@ Extract the ZIP and run `PhotoLiteFast.exe`. No installation required.
 - **ACES color management** — ACES display transforms and input color spaces, exposure, gamma and channel inspection.
 - **Multichannel EXR** — browse AOVs in a contact sheet.
 - **Review Mode** — draw, annotate, add editable notes and export reviewed frames without modifying the original.
-- **PDF preview (beta)** — page navigation, zoom, contact sheet and per-page review/export using the native Windows PDF engine.
+- **PDF preview (beta)** — page navigation, zoom, contact sheet and per-page review/export using PDFium with a native Windows PDF fallback.
 - **Portable** — native Windows application with automatic update support.
 
 Supports EXR, HDR, JPG, PNG, TIFF, BMP, DPX, Cineon, TGA, PSD, PSB, DDS and more.

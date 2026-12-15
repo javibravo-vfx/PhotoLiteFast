@@ -4,17 +4,21 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
 var pdfPage, pdfPageCount int
+var pdfErrorDetail string
 
 // Cancellation is only allocated for PDF decoding, never normal image loads.
 // All subprocesses are bounded and their temporary raster is removed.
@@ -30,50 +34,126 @@ func pdfDecode(q request, limit, maxW, maxH int) *pixels {
 }
 
 func pdfDecodeContext(ctx context.Context, q request, limit, maxW, maxH int) *pixels {
+	p, _ := pdfDecodeDetailed(ctx, q, limit, maxW, maxH)
+	return p
+}
+
+func pdfDecodeDetailed(ctx context.Context, q request, limit, maxW, maxH int) (*pixels, string) {
+	// Prefer PDFium, which has no dependency on Windows.Storage or WinRT PDF.
+	// On failure, give the original native engine a chance. Errors remain
+	// visible instead of silently classifying every failure as "codec missing".
+	p, err := pdfRenderWith(ctx, q, limit, maxW, maxH, true)
+	if err == nil {
+		return p, ""
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err().Error()
+	}
+	native, nativeErr := pdfRenderWith(ctx, q, limit, maxW, maxH, false)
+	if nativeErr == nil {
+		return native, ""
+	}
+	return nil, "PDFium: " + err.Error() + "\nWindows PDF: " + nativeErr.Error()
+}
+
+func pdfWorkerError(err error) error {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		msg := strings.Join(strings.Fields(string(exit.Stderr)), " ")
+		// Report only bounded helper diagnostics, not entire document paths.
+		if len(msg) > 160 {
+			msg = msg[:160]
+		}
+		if msg != "" {
+			return fmt.Errorf("%s (code %d)", msg, exit.ExitCode())
+		}
+		return fmt.Errorf("worker exit code 0x%08X", uint32(exit.ExitCode()))
+	}
+	if os.IsNotExist(err) {
+		return errors.New("PDF helper not found in portable folder")
+	}
+	return errors.New("could not start PDF helper: " + err.Error())
+}
+
+func pdfRenderWith(ctx context.Context, q request, limit, maxW, maxH int, pdfium bool) (*pixels, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	helper := filepath.Join(filepath.Dir(exe), "PhotoLiteFastPDF.exe")
+	name, output := "PhotoLiteFastPDF.exe", "page.png"
+	if pdfium {
+		name, output = "PhotoLiteFastPDFium.exe", "page.bgra"
+	}
+	helper := filepath.Join(filepath.Dir(exe), name)
+	if _, err = os.Stat(helper); err != nil {
+		return nil, errors.New(name + " missing or inaccessible")
+	}
 	dir, err := os.MkdirTemp("", "PhotoLiteFastPDF-")
 	if err != nil {
-		return nil
+		return nil, errors.New("could not create PDF temporary directory")
 	}
 	defer os.RemoveAll(dir)
-	out := filepath.Join(dir, "page.png")
-	f, err := os.Create(out)
-	if err != nil {
-		return nil
-	}
-	if f.Close() != nil {
-		return nil
+	out := filepath.Join(dir, output)
+	if !pdfium {
+		f, e := os.Create(out)
+		if e != nil {
+			return nil, e
+		}
+		if e = f.Close(); e != nil {
+			return nil, e
+		}
 	}
 	w, h := pdfRenderBounds(q.full, limit, maxW, maxH)
+	// The worker is bounded and starts only for explicit PDF pages.
 	cmd := exec.CommandContext(ctx, helper, q.path, strconv.Itoa(q.pdfPage),
 		strconv.Itoa(pdfFullLimit), strconv.Itoa(w), strconv.Itoa(h), out)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	metadata, err := cmd.Output()
-	if err != nil || ctx.Err() != nil {
-		return nil
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, pdfWorkerError(err)
 	}
 	var count, ow, oh, rw, rh int
 	if n, e := fmt.Sscan(string(metadata), &count, &ow, &oh, &rw, &rh); e != nil || n != 5 ||
 		count < 1 || q.pdfPage < 0 || q.pdfPage >= count || ow < 1 || oh < 1 ||
 		ow > pdfFullLimit || oh > pdfFullLimit || rw < 1 || rh < 1 || rw > w || rh > h {
-		return nil
+		return nil, errors.New("invalid page metadata returned by worker")
 	}
-	// Use the existing WIC loader and Direct2D texture path for PDF pixels.
-	p := decodeWIC(request{path: out, full: true}, 0, 0, 0)
-	if p == nil || p.w != rw || p.h != rh || ctx.Err() != nil {
-		return nil
+	var p *pixels
+	if pdfium {
+		// Direct opaque BGRA pixels: no PNG re-encoding or codec dependency.
+		f, e := os.Open(out)
+		if e != nil {
+			return nil, e
+		}
+		defer f.Close()
+		size := int64(rw) * int64(rh) * 4
+		info, e := f.Stat()
+		if e != nil || info.Size() != size {
+			return nil, errors.New("invalid PDF pixel buffer size")
+		}
+		data := make([]byte, int(size))
+		if _, e = io.ReadFull(f, data); e != nil {
+			return nil, errors.New("incomplete PDF pixel buffer")
+		}
+		p = &pixels{w: rw, h: rh, data: data}
+	} else {
+		p = decodeWIC(request{path: out, full: true}, 0, 0, 0)
+		// Some Windows PDF implementations round the raster dimensions.
+		// Accept a valid image within the bounded target, with actual raster
+		// dimensions and stable logical page coordinates.
+		if p == nil || p.w < 1 || p.h < 1 || p.w > w+1 || p.h > h+1 {
+			return nil, errors.New("Windows PDF raster could not be decoded")
+		}
+	}
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	p.origW, p.origH, p.pdfCount = ow, oh, count
 	p.fileSize = -1
-	p.info, _ = os.Stat(q.path)
-	if p.info != nil {
-		p.fileSize = p.info.Size()
-	}
-	return sdrPixels(q, p)
+	return sdrPixels(q, p), nil
 }
 
 // A page change immediately cancels obsolete foreground PDF renders. Do not
@@ -128,6 +208,7 @@ func setPDFPage(page int) {
 	cancelMark()
 	cancelPDFJobs()
 	pdfPage = page
+	pdfErrorDetail = ""
 	selectedIndex = -1
 	selectedGroup = nil
 	reviewView.open()
