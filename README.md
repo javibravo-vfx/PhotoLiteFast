@@ -8,7 +8,7 @@
 
 | Platform | Direct download |
 | :--- | :--- |
-| Windows 10 / 11 (64-bit) | **[Download Photo Lite Fast — Portable ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v0.42.0/PhotoLiteFast_0.42.0_Windows_x64_Portable.zip)** |
+| Windows 10 / 11 (64-bit) | **[Download Photo Lite Fast — Portable ZIP](https://github.com/javibravo-vfx/PhotoLiteFast/releases/download/v0.42.1/PhotoLiteFast_0.42.1_Windows_x64_Portable.zip)** |
 
 Extract the ZIP and run `PhotoLiteFast.exe`. No installation required.
 
