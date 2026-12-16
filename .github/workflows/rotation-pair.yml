@@ -1,0 +1,33 @@
+name: Rotation speed comparison
+on:
+  push:
+    branches: [perf/rotation-424-425]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Measure released applications
+        run: |
+          python -m pip install numpy==2.2.6 Pillow==11.3.0
+          python scripts/run_rotation_pair.py
+      - name: Measure save and reload
+        shell: bash
+        run: |
+          set -e
+          git fetch --depth=1 origin 6bb26b00b75122cf09895298c18b9d7eab723e06
+          git worktree add --detach old FETCH_HEAD
+          for dir in . old; do
+            cp scripts/measure.txt "$dir/app/rotationperf_windows_test.go"
+            if [ "$dir" = old ]; then sed -i 's/,check)/)/' "$dir/app/rotationperf_windows_test.go"; fi
+            (cd "$dir"; go test ./app -run '^TestSavePair$' -timeout 90s -v)
+          done

@@ -1,0 +1,25 @@
+package main
+import("os";"testing";"time";"path/filepath";"io";"fmt";"sort")
+func TestSavePair(t *testing.T){
+ base:=os.Getenv("GITHUB_WORKSPACE")
+ if base==""{t.Skip()}
+ for _,ext:=range []string{"jpg","png"}{
+ data,e:=os.ReadFile(filepath.Join(base,ext,"sample."+ext));if e!=nil{t.Fatal(e)}
+ path:=filepath.Join(t.TempDir(),"file."+ext)
+ var writes,ready []time.Duration
+ for i:=0;i<5;i++{
+ if e=os.WriteFile(path,data,0600);e!=nil{t.Fatal(e)}
+ info,_:=os.Lstat(path)
+ var p *pixels
+ check:=func(name string)error{p=decodeWIC(request{path:name},2560,0,0);if p==nil||p.origW!=4080||p.origH!=3060{return fmt.Errorf("bad dimensions")};return nil}
+ start:=time.Now()
+ err:=replaceTurn(path,info,func(out io.Writer)error{if ext=="png"{return savePNGTurn(path,out,3)};return saveJPEGTurn(path,out,3)},check)
+ if err!=nil{t.Fatal(err)}
+ writes=append(writes,time.Since(start))
+ if p==nil{if err=check(path);err!=nil{t.Fatal(err)}}
+ ready=append(ready,time.Since(start))
+ }
+ sort.Slice(writes,func(i,j int)bool{return writes[i]<writes[j]});sort.Slice(ready,func(i,j int)bool{return ready[i]<ready[j]})
+ fmt.Println("SAVE",ext,writes[2],ready[2])
+ }
+}
