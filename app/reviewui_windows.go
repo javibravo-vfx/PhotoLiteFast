@@ -105,7 +105,8 @@ func layoutReviewPanels() {
 	if dock {
 		zr = right - S(8)
 	}
-	placePanel(zoomPanel, R(zr-S(248), height-bottom-S(38), S(248), S(32)), !fullscreen && current != "")
+	zw:=248;if canTurn(){zw+=64}
+	placePanel(zoomPanel, R(zr-S(zw), height-bottom-S(38), S(zw), S(32)), !fullscreen && current != "")
 }
 func invalidateReviewPanels() {
 	for _, h := range []uintptr{reviewToolbar, reviewProperties, reviewUtilities, reviewList, zoomPanel} {
@@ -372,6 +373,12 @@ func paintPanel(h, dc uintptr) {
 			labels[5] = fmt.Sprintf("%.1f%%", scale(p)*100)
 		}
 		x := 3
+		if canTurn(){
+			panelButton(h,dc,R(S(3),S(3),S(27),S(26)),"turnleft","turnleft","","Rotate 90° counterclockwise (view only)",p!=nil,false)
+			panelButton(h,dc,R(S(32),S(3),S(27),S(26)),"turnright","turnright","","Rotate 90° clockwise (view only)",p!=nil,false)
+			fill(dc,R(S(62),S(8),1,S(16)),lineColor)
+			x+=64
+		}
 		for i, w := range []int{29, 29, 36, 36, 37, 66} {
 			active := i == 2 && fitEnabled && !hdrFillEnabled && !actualEnabled || i == 3 && hdrFillEnabled && !actualEnabled || i == 4 && actualEnabled
 			panelButton(h, dc, R(S(x), S(3), S(w), S(26)), actions[i], icons[i], labels[i], "Zoom / Fit / Fill / actual size", p != nil, active)
@@ -452,6 +459,7 @@ func reviewPanelProc(h, m, w, l uintptr) uintptr {
 			call(user, "InvalidateRect", h, 0, 0)
 			return 0
 		}
+		if navigateWheel(w){return 0}
 		p := xy(l)
 		call(user, "ScreenToClient", canvas, ptr(&p))
 		zoomAt(relativeZoom(currentPixels())*math.Pow(1.18, float64(int16(w>>16))/120), p)

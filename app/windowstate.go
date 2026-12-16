@@ -7,8 +7,9 @@ import (
 	"path/filepath"
 )
 
-// Only the last window placement is persisted; no filenames or user history.
+// Window placement and wheel preference; no filenames or user history.
 type windowState struct {
+	WheelNavigate bool `json:"wheel_navigate,omitempty"`
 	Version    int    `json:"version"`
 	Monitor    string `json:"monitor"`
 	WorkX      int    `json:"work_x"`

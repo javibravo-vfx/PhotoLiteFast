@@ -102,6 +102,11 @@ func vectorIcon(dc uintptr, x, y int, name string, c uintptr) bool {
 	}
 
 	switch name {
+	case "turnleft","turnright":
+		if name=="turnleft" {mirror=-1}
+		call(gdip,"GdipSetPenWidth",pen,f32(1.45*d))
+		line(5,4.5,3,6,0,6.6,-2.6,6,-5,4,-6.5,1,-6.3,-2,-4.8,-4.6,-2,-6.2,1,-6.4,3.5,-5.4,6,-3)
+		line(6,-7.5,6,-2.6,1.2,-2.6)
 	case "contactsheet":
 		// Four evenly spaced image cells, aligned on the same 18 DIP grid.
 		call(gdip,"GdipSetPenWidth",pen,f32(1.5*d))

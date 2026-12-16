@@ -103,6 +103,7 @@ func closeReviewOK() bool {
 	return true
 }
 func toggleReview() {
+	viewTurn=0
 	if contactActive() {closeContact()}
 	if panoramaActive() {closePanorama()}
 	if pendingDeletes[docKey(current)] {

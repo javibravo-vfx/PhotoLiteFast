@@ -92,7 +92,7 @@ func captureWindowState(h uintptr) {
 	if d < 48 || d > 960 {
 		d = monitorStateDPI(mon)
 	}
-	s := windowState{Version: 1, Monitor: monitorName(mi), WorkX: int(mi.Work.L), WorkY: int(mi.Work.T), WorkWidth: mi.Work.w(), WorkHeight: mi.Work.h(), X: int(r.L - mi.Work.L), Y: int(r.T - mi.Work.T), Width: r.w(), Height: r.h(), DPI: d, Maximized: maximized}
+	s := windowState{Version: 1, Monitor: monitorName(mi), WorkX: int(mi.Work.L), WorkY: int(mi.Work.T), WorkWidth: mi.Work.w(), WorkHeight: mi.Work.h(), X: int(r.L - mi.Work.L), Y: int(r.T - mi.Work.T), Width: r.w(), Height: r.h(), DPI: d, Maximized: maximized, WheelNavigate: wheelNavigate}
 	if s.valid() {
 		latestWindowState = s
 	}
@@ -122,6 +122,7 @@ func restoreInitialWindow(h uintptr) int {
 	if !saved.valid() {
 		return 5
 	}
+	wheelNavigate=saved.WheelNavigate
 	mon, mi, same := findStateMonitor(saved)
 	if mon == 0 || mi.Work.w() <= 0 || mi.Work.h() <= 0 {
 		return 5

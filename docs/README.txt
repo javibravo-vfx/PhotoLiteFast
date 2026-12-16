@@ -1,3 +1,7 @@
+V0.42.1 — ROTATE VIEW AND WHEEL NAVIGATION
+- Turn the view 90 degrees left or right beside the zoom controls. Opening another file or entering Review resets orientation. Source files and exports stay unchanged.
+- Right-click to enable mouse wheel navigation between images. Off by default; Ctrl+wheel zooms. Saved in portable window settings.
+
 V0.42.0 — DPX/CINEON, TGA, PSD AND DDS
 - New: DPX and Cineon (8/10/12/16-bit, filled and packed). Log scans open through the ACES ADX10 input transform (the ADX10_to_ACES2065-1 transform used by OpenColorIO) with ACES Rec.709 as the default display; Raw shows the log values. Linear and video DPX are decoded to linear Rec.709.
 - New Input profile: ADX10 (Cineon log). DPX/Cineon keep their own Input/Display settings, separate from EXR and HDR.

@@ -226,6 +226,10 @@ func icon(dc uintptr, x, y int, name string, c uintptr) {
 	l := func(v ...point) { penLine(dc, c, 1, v...) }
 	box := func(a, b, w, h int) { stroke(dc, R(x+S(a), y+S(b), S(w), S(h)), c) }
 	switch name {
+	case "turnleft","turnright":
+		k:=1;if name=="turnleft"{k=-1}
+		l(p(5*k,4),p(0,7),p(-5*k,4),p(-6*k,-2),p(-2*k,-6),p(2*k,-6),p(6*k,-3))
+		l(p(6*k,-8),p(6*k,-3),p(k,-3))
 	case "contactsheet":
 		box(-9,-9,7,7);box(2,-9,7,7);box(-9,2,7,7);box(2,2,7,7)
 	case "panorama":
@@ -716,7 +720,7 @@ func fit(p *pixels) float64 {
 	if p == nil {
 		return 1
 	}
-	w,h := viewAnchorSize(p)
+	w,h := viewDimensions(p)
 	if hdrFillEnabled {
 		return fillScale(cw, ch, w, h)
 	}
@@ -940,6 +944,7 @@ func showPath(path string) {
 	wasEmpty := current == ""
 	endHDRDrag()
 	current = path
+	viewTurn=0
 	if isHDR(current) {
 		look = lookForPath(current)
 	}
@@ -1149,11 +1154,17 @@ func drawTiles(q request, p *pixels, d rectF) bool {
 	if sx <= 0 || sy <= 0 {
 		return false
 	}
+	left,top,right,bottom:=0.,0.,float64(cw),float64(ch)
+	if viewTurn!=0 {
+		inv:=viewTransform(-viewTurn)
+		a,b:=inv.at(0,0);c,d:=inv.at(right,bottom)
+		left,top,right,bottom=math.Min(a,c),math.Min(b,d),math.Max(a,c),math.Max(b,d)
+	}
 	const ts = 1024
-	x0 := max(0, int(math.Floor(-float64(d.L)/sx/ts))*ts)
-	y0 := max(0, int(math.Floor(-float64(d.T)/sy/ts))*ts)
-	x1 := min(p.w, int(math.Ceil((float64(cw)-float64(d.L))/sx)))
-	y1 := min(p.h, int(math.Ceil((float64(ch)-float64(d.T))/sy)))
+	x0 := max(0, int(math.Floor((left-float64(d.L))/sx/ts))*ts)
+	y0 := max(0, int(math.Floor((top-float64(d.T))/sy/ts))*ts)
+	x1 := min(p.w, int(math.Ceil((right-float64(d.L))/sx)))
+	y1 := min(p.h, int(math.Ceil((bottom-float64(d.T))/sy)))
 	if x1 <= x0 || y1 <= y0 {
 		return true
 	}
@@ -1218,6 +1229,7 @@ func renderGPU() bool {
 	com(target, 48)
 	color := [4]float32{.075, .075, .075, 1}
 	com(target, 47, ptr(&color[0]))
+	if viewTurn!=0 {matrix:=viewTransform(viewTurn);com(target,30,ptr(&matrix))}
 	if p != nil {
 		d := imageRect(p)
 		clip, cropped := appliedCropScreen(p,d)
@@ -1250,6 +1262,7 @@ func renderGPU() bool {
 		}
 		if cropped && q.path == current { com(target,46) }
 	}
+	if viewTurn!=0 {identity:=viewMatrix{1,0,0,1,0,0};com(target,30,ptr(&identity))}
 	hr := com(target, 49, 0, 0)
 	if failed(hr) {
 		clearTiles()
@@ -1297,6 +1310,14 @@ func renderCPU(dc uintptr) bool {
 		}
 	}
 	d := imageRect(p)
+	if viewTurn!=0 {
+		state:=call(gdi,"SaveDC",dc)
+		if state==0{return false}
+		defer call(gdi,"RestoreDC",dc,state)
+		matrix:=viewTransform(viewTurn)
+		call(gdi,"SetGraphicsMode",dc,2)
+		call(gdi,"SetWorldTransform",dc,ptr(&matrix))
+	}
 	if clip,ok := appliedCropScreen(p,d); ok && q.path == current {
 		state := call(gdi,"SaveDC",dc)
 		if state != 0 {
@@ -1372,6 +1393,7 @@ func clampPan() {
 	}
 	s := scale(p)
 	aw,ah := viewAnchorSize(p)
+	if viewTurn&1!=0 {aw,ah=ah,aw}
 	mx := math.Max(0, (float64(aw)*s-float64(cw))/2)
 	my := math.Max(0, (float64(ah)*s-float64(ch))/2)
 	panX = clamp(panX, -mx, mx)
@@ -1598,6 +1620,9 @@ func contextMenu(l uintptr) {
 		flags = 0
 		if freePan { flags = 8 }
 		call(user, "AppendMenuW", menu, flags, 16, u("Free pan (middle / right drag)"))
+		flags=0
+		if wheelNavigate {flags=8}
+		call(user,"AppendMenuW",menu,flags,22,u("Navigate with mouse wheel (Ctrl+wheel to zoom)"))
 	}
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	appendUpdateMenu(menu)
@@ -1633,6 +1658,11 @@ func contextMenu(l uintptr) {
 		colorMenu()
 	case 15:
 		showAbout()
+	case 22:
+		wheelNavigate=!wheelNavigate
+		wheelRest=0
+		latestWindowState.WheelNavigate=wheelNavigate
+		queueWindowState(hwnd)
 	case 16:
 		freePan = !freePan
 		clampPan()
@@ -1706,6 +1736,8 @@ func action(a string) {
 		return
 	}
 	switch a {
+	case "turnleft": rotateView(-1)
+	case "turnright": rotateView(1)
 	case "color":
 		colorMenu()
 	case "open":
@@ -2070,6 +2102,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		contextMenu(l)
 		return 0
 	case 0x20a:
+		if navigateWheel(w) {return 0}
 		if cropDragging { return 0 }
 		if draft != nil || erasing || marqueeActive || groupMoving {
 			return 0
@@ -2237,6 +2270,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 	case 0x20a:
 		if contactActive() {contactWheel(w);return 0}
 		if panoramaActive() {pano.zoom(float64(int16(w>>16))/120);return 0}
+		if navigateWheel(w) {return 0}
 		p := xy(l)
 		call(user, "ScreenToClient", canvas, ptr(&p))
 		zoomAt(relativeZoom(currentPixels())*math.Pow(1.18, float64(int16(w>>16))/120), p)
