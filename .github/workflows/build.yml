@@ -110,7 +110,7 @@ jobs:
       - name: Verify network delete on Windows
         shell: pwsh
         run: |
-          go test -run 'Test(NetworkDeletePath|PermanentDelete)' -v ./app
+          go test -run 'Test(NetworkDeletePath|PermanentDelete|RotatedJPEGReload)' -v ./app
           if ($LASTEXITCODE -ne 0) { throw "Delete unit tests failed" }
           $share = "PLFDelete$([Guid]::NewGuid().ToString('N').Substring(0,8))"
           $root = Join-Path $env:RUNNER_TEMP $share

@@ -74,6 +74,9 @@ func TestExifMatchesViewAndExport(t *testing.T) {
 		im.Pix[4*i+3] = 255
 	}
 	for o := 1; o <= 8; o++ {
+		if composeTurn(1, exifState(o)) != o {
+			t.Fatal("EXIF decode", o)
+		}
 		base := orientImage(im, o)
 		w, h := base.Bounds().Dx(), base.Bounds().Dy()
 		for state := 0; state < 8; state++ {

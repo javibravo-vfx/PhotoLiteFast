@@ -540,7 +540,7 @@ func decodeWIC(q request, limit, maxW, maxH int) *pixels {
 	defer call(ole, "CoUninitialize")
 	cls := guid{0xcacaf262, 0x9370, 0x4615, [8]byte{0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a}}
 	iid := guid{0xec5ec8a9, 0xc395, 0x4314, [8]byte{0x9c, 0x77, 0x54, 0xd7, 0xa9, 0x35, 0xff, 0x70}}
-	var f, dec, src, meta, rot, scaler, conv uintptr
+	var f, dec, src, meta, scaler, conv uintptr
 	if failed(call(ole, "CoCreateInstance", uintptr(unsafe.Pointer(&cls)), 0, 1, uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&f)))) || f == 0 {
 		return nil
 	}
@@ -558,6 +558,7 @@ func decodeWIC(q request, limit, maxW, maxH int) *pixels {
 	}
 	defer com(src, 2)
 	source := src
+	turn:=0
 	// EXIF orientation from JPEG/TIFF and other common WIC metadata paths.
 	if !failed(com(src, 8, uintptr(unsafe.Pointer(&meta)))) && meta != 0 {
 		orientation := 0
@@ -576,13 +577,10 @@ func decodeWIC(q request, limit, maxW, maxH int) *pixels {
 			}
 		}
 		com(meta, 2)
-		modes := map[int]uintptr{2: 8, 3: 2, 4: 16, 5: 9, 6: 1, 7: 17, 8: 3}
-		if mode, ok := modes[orientation]; ok && !failed(com(f, 13, uintptr(unsafe.Pointer(&rot)))) && rot != 0 {
-			defer com(rot, 2)
-			if !failed(com(rot, 8, source, mode)) {
-				source = rot
-			}
-		}
+		// Do not ask WIC to rotate a lazy compressed source. Its scaler
+		// can request narrow columns, repeatedly decoding the same JPEG.
+		turn=exifState(orientation)
+		maxW,maxH=turnedSize(maxW,maxH,turn)
 	}
 	var ow, oh uint32
 	if failed(com(source, 3, uintptr(unsafe.Pointer(&ow)), uintptr(unsafe.Pointer(&oh)))) || ow == 0 || oh == 0 {
@@ -621,6 +619,11 @@ func decodeWIC(q request, limit, maxW, maxH int) *pixels {
 		return nil
 	}
 	runtime.KeepAlive(data)
+	if turn!=0 {
+		data=rotatedBytes(data,w,h,turn)
+		w,h=turnedSize(w,h,turn)
+		if turn&1!=0 {ow,oh=oh,ow}
+	}
 	var fileSize int64 = -1
 	st, err := os.Lstat(q.path)
 	if err == nil {
@@ -778,7 +781,7 @@ func handleResults() {
 			if r.review {
 				reviewBusy = false
 				savingTurn=""
-				if r.turnedPath!="" {reloadTurn(r.turnedPath)}
+				if r.turnedPath!="" {reloadTurn(r.turnedPath,r.p)}
 				if r.clipboard != 0 && putClipboard(r.clipboard) {
 					r.reviewStatus = "Annotated image copied"
 				}

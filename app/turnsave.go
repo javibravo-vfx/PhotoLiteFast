@@ -96,7 +96,7 @@ func savePNGTurn(path string, out io.Writer, t int) error {
 	}
 	return png.Encode(&pngMetaWriter{out: out, left: 33, meta: meta}, turnedPNG{im, t})
 }
-func replaceTurn(path string, original os.FileInfo, encode func(io.Writer) error) error {
+func replaceTurn(path string, original os.FileInfo, encode func(io.Writer) error, verify ...func(string) error) error {
 	if original == nil || !original.Mode().IsRegular() {
 		return errors.New("unable to verify original")
 	}
@@ -115,6 +115,11 @@ func replaceTurn(path string, original os.FileInfo, encode func(io.Writer) error
 	}
 	if ce != nil {
 		return ce
+	}
+	for _, check := range verify {
+		if e := check(tmp.Name()); e != nil {
+			return e
+		}
 	}
 	now, e := os.Lstat(path)
 	if e != nil || !os.SameFile(original, now) || original.Size() != now.Size() || !original.ModTime().Equal(now.ModTime()) {

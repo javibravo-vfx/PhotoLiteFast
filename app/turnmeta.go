@@ -228,3 +228,10 @@ func pngTurnMetadata(f *os.File, t int) ([]byte, error) {
 		meta.Write(b)
 	}
 }
+
+func exifState(o int) int {
+	if o < 1 || o > 8 {
+		return 0
+	}
+	return [9]int{0, 0, 4, 2, 6, 7, 1, 5, 3}[o]
+}

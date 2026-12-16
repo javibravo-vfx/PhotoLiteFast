@@ -52,8 +52,10 @@ func saveTurn() {
 	reviewBusy = true
 	savingTurn = path
 	setCopyStatus("Saving transform…", false)
-	h := hwnd
+	h, limit := hwnd, previewLimit
+	wantW, wantH := turnedSize(currentPixels().origW, currentPixels().origH, t)
 	go func() {
+		var checked *pixels
 		err := replaceTurn(path, info, func(out io.Writer) error {
 			if isPNG {
 				return savePNGTurn(path, out, t)
@@ -68,8 +70,17 @@ func saveTurn() {
 				return errors.New("not a valid JPEG")
 			}
 			return saveJPEGTurn(path, out, t)
+		}, func(tmp string) error {
+			checked = decodeWIC(request{path: tmp}, limit, 0, 0)
+			if checked == nil || checked.origW != wantW || checked.origH != wantH {
+				return errors.New("preview verification failed; original kept")
+			}
+			return nil
 		})
-		r := result{review: true, reviewStatus: "Transform saved", turnedPath: path}
+		if err == nil {
+			checked.info, _ = os.Lstat(path)
+		}
+		r := result{review: true, p: checked, reviewStatus: "Transform saved", turnedPath: path}
 		if err != nil {
 			r.turnedPath = ""
 			r.reviewStatus = "Not saved: " + err.Error()
@@ -78,7 +89,7 @@ func saveTurn() {
 		call(user, "PostMessageW", h, doneMsg, 0, 0)
 	}()
 }
-func reloadTurn(path string) {
+func reloadTurn(path string, checked *pixels) {
 	k := docKey(path)
 	delete(sessionTurns, k)
 	delete(reviewCrops, k)
@@ -96,6 +107,12 @@ func reloadTurn(path string) {
 		if strings.EqualFold(q.path, path) {
 			delete(bad, q)
 		}
+	}
+	if checked != nil {
+		q := request{path: path}
+		cache[q] = checked
+		touch(q)
+		trimCache()
 	}
 	if strings.EqualFold(current, path) {
 		viewTurn = 0
