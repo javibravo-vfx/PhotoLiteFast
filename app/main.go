@@ -483,6 +483,7 @@ type result struct {
 	review       bool
 	reviewStatus string
 	turnedPath string
+	heifInterim bool
 	notes        *notesResult
 	deletion     *deleteResult
 	startupDirectory bool
@@ -531,6 +532,9 @@ func decodeSized(q request, limit, maxW, maxH int) *pixels {
 	return sdrPixels(q, p)
 }
 func decodeWIC(q request, limit, maxW, maxH int) *pixels {
+	return decodeWICPreview(q,limit,maxW,maxH,nil)
+}
+func decodeWICPreview(q request, limit, maxW, maxH int, preview func(*pixels)) *pixels {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	hr := call(ole, "CoInitializeEx", 0, 0)
@@ -585,6 +589,9 @@ func decodeWIC(q request, limit, maxW, maxH int) *pixels {
 	var ow, oh uint32
 	if failed(com(source, 3, uintptr(unsafe.Pointer(&ow)), uintptr(unsafe.Pointer(&oh)))) || ow == 0 || oh == 0 {
 		return nil
+	}
+	if preview!=nil && max(int(ow),int(oh))>=1024 {
+		if tiny:=heifThumbnail(f,src,int(ow),int(oh),turn);tiny!=nil {preview(tiny)}
 	}
 	w, h := int(ow), int(oh)
 	if maxW > 0 && maxH > 0 {
@@ -669,6 +676,7 @@ func launch(q request) {
 	jobs[q] = true
 	h := hwnd
 	lim := previewLimit
+	earlyHEIF:=q.path==current && !q.full && displayed=="" && isHEIFPhoto(q.path)
 	if isHDR(q.path) {
 		lim = min(lim, max(1920, min(2560, max(cw, ch))))
 	}
@@ -680,7 +688,9 @@ func launch(q request) {
 		} else if sdr != nil {
 			p = sdrPixels(q, sdr)
 		} else {
-			p = decode(q, lim)
+			if earlyHEIF {
+				p=sdrPixels(q,decodeWICPreview(q,lim,0,0,func(tiny *pixels){sendHEIFPreview(q,sdrPixels(q,tiny),h)}))
+			} else {p = decode(q, lim)}
 		}
 		results <- result{req: q, p: p}
 		call(user, "PostMessageW", h, doneMsg, 0, 0)
@@ -770,6 +780,12 @@ func handleResults() {
 	for {
 		select {
 		case r := <-results:
+			if r.heifInterim {
+				if jobs[r.req] && !discardedJobs[r.req] && current==r.req.path && r.req==req(current,false) && currentPixels()==nil {
+					heifFlashKey,heifFlash=r.req,r.p
+				}
+				continue
+			}
 			if r.deletion != nil {
 				receiveDeletion(r.deletion)
 				continue
@@ -824,6 +840,7 @@ func handleResults() {
 				}
 				continue
 			}
+			if heifFlash!=nil && r.req==heifFlashKey {heifFlash=nil}
 			delete(jobs, r.req)
 			startNextDelete()
 			if discardedJobs[r.req] {
@@ -950,6 +967,8 @@ func showPath(path string) {
 	wasEmpty := current == ""
 	endHDRDrag()
 	current = path
+	heifFlash=nil
+	if isHEIFPhoto(path) && wasEmpty {armDropLoadingGrace(path)}
 	viewTurn=0;if len(sessionTurns)>0 {viewTurn=sessionTurns[docKey(path)]}
 	if isHDR(current) {
 		look = lookForPath(current)
@@ -1290,6 +1309,10 @@ type bitmapInfo struct {
 func renderCPU(dc uintptr) bool {
 	fill(dc, R(0, 0, cw, ch), bg)
 	q, p := visible()
+	if p==nil && heifFlash!=nil && q==heifFlashKey && !bad[q] && !reviewMode {
+		p=heifFlash
+		startupMark("heif_thumbnail_drawn")
+	}
 	if p == nil {
 		msg := "Open an image"
 		sub := "Drop a file here or press Ctrl + O"
@@ -1335,6 +1358,7 @@ func renderCPU(dc uintptr) bool {
 	call(gdi, "SetStretchBltMode", dc, 4)
 	blit:=call(gdi, "StretchDIBits", dc, n(int(d.L)), n(int(d.T)), n(int(d.R-d.L)), n(int(d.B-d.T)), 0, 0, n(p.w), n(p.h), uintptr(unsafe.Pointer(&p.data[0])), ptr(&bi), 0, 0x00cc0020)
 	runtime.KeepAlive(p)
+	if p==heifFlash {return false}
 	if q.path == current && q.overscan { drawEXRFrameCPU(dc, p, d) }
 	if q.path == current && !q.overscan && annotationsVisible() {
 		overlayCPU(dc, p, d)
@@ -2410,8 +2434,10 @@ func main() {
 		startupMark("initial_open_begin")
 		// The file decode is already running. No synchronous stat on a NAS.
 		openResolvedPath(initial.path,nil,nil)
+		initial.notify.Store(hwnd)
 		initial.window<-hwnd
 		startupMark("initial_open_dispatched")
+		if isHEIFPhoto(initial.path) {ensureTarget()}
 		initial.waitBriefly()
 		handleResults()
 	}

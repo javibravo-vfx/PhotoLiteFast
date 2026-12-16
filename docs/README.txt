@@ -1,3 +1,7 @@
+V0.42.6 — FIRST HEIF / HEIC PREVIEW
+- Open the first HEIF or HEIC with early decoding and overlap graphics initialization. Show a compatible embedded thumbnail when available, then replace it with the normal image.
+- Short, non-blocking loading-message grace period for the first HEIF/HEIC. Temporary thumbnails are never used for review, sampling or export.
+
 V0.42.5 — ROTATED JPEG LOADING
 - Scale decoded previews before applying EXIF turns and mirrors. Avoid rotating the compressed source through the Windows decoder.
 - Before replacing the original, reopen the temporary image with the viewer decoder and check dimensions. Reuse this preview after saving.

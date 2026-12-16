@@ -7,6 +7,7 @@ import (
     "path/filepath"
     "strings"
     "time"
+    "sync/atomic"
 )
 
 // Early foreground decoding for command-line opening and empty-viewer drops.
@@ -15,6 +16,7 @@ type initialSDRLoad struct {
     path string
     done chan struct{}
     window chan uintptr
+    notify atomic.Uintptr
 }
 
 // Display-referred formats decoded exactly like ordinary navigation (WIC, or
@@ -43,7 +45,10 @@ func beginInitialSDR(arg string,limit int) *initialSDRLoad {
     initial:=&initialSDRLoad{path:path,done:make(chan struct{}),window:make(chan uintptr,1)}
     startupMark("initial_decode_dispatched_early")
     go func(){
-        p:=decode(q,limit)
+        var p *pixels
+        if isHEIFPhoto(path) {
+            p=sdrPixels(q,decodeWICPreview(q,limit,0,0,func(tiny *pixels){sendHEIFPreview(q,sdrPixels(q,tiny),initial.notify.Load())}))
+        } else {p=decode(q,limit)}
         directory:=false
         if p==nil {
             // Normally decodeWIC already obtains metadata after decoding.
@@ -85,8 +90,10 @@ func dropLoadingDeferred(path string) bool {
 
 func armDropLoadingGrace(path string) {
     dropGracePath=path
-    dropGraceUntil=time.Now().Add(dropLoadingGrace)
-    call(user,"SetTimer",hwnd,dropLoadingTimer,uintptr(dropLoadingGrace/time.Millisecond),0)
+    grace:=dropLoadingGrace
+    if isHEIFPhoto(path){grace=220*time.Millisecond}
+    dropGraceUntil=time.Now().Add(grace)
+    call(user,"SetTimer",hwnd,dropLoadingTimer,uintptr(grace/time.Millisecond),0)
 }
 
 func openEmptySDRDrop(path string) bool {
@@ -95,8 +102,10 @@ func openEmptySDRDrop(path string) bool {
     initial:=beginInitialSDR(path,previewLimit)
     if initial==nil {return false}
     armDropLoadingGrace(initial.path)
+    initial.notify.Store(hwnd)
     initial.window<-hwnd
     openResolvedPath(initial.path,nil,nil)
+    if isHEIFPhoto(initial.path){handleResults()}
     // The decoder runs in parallel with first-use GPU initialization.
     // If Direct2D is unavailable the ordinary CPU renderer still works.
     ensureTarget()
