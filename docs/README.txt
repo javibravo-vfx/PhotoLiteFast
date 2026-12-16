@@ -1,3 +1,7 @@
+V0.42.7 — HEIF / HEIC IMAGE QUALITY
+- Remove the temporary embedded HEIF/HEIC thumbnail. The first visible image uses the normal viewer decode and preview quality.
+- Keep early decoding, overlapped graphics initialization and the short HEIF-only loading-message grace period; other formats are unchanged.
+
 V0.42.6 — FIRST HEIF / HEIC PREVIEW
 - Open the first HEIF or HEIC with early decoding and overlap graphics initialization. Show a compatible embedded thumbnail when available, then replace it with the normal image.
 - Short, non-blocking loading-message grace period for the first HEIF/HEIC. Temporary thumbnails are never used for review, sampling or export.
