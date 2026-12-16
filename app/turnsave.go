@@ -26,6 +26,13 @@ func turnedSize(w, h, t int) (int, int) {
 	return w, h
 }
 func sourceXY(x, y, w, h, t int) (int, int) {
+	a, b := unrotateXY(x, y, w, h, t)
+	if t&4 != 0 {
+		a = w - 1 - a
+	}
+	return a, b
+}
+func unrotateXY(x, y, w, h, t int) (int, int) {
 	switch t & 3 {
 	case 1:
 		return y, h - 1 - x

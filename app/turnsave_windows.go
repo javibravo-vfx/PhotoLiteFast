@@ -18,7 +18,7 @@ func markMouse(l uintptr) point {
 	if viewTurn == 0 {
 		return p
 	}
-	x, y := viewTransform(-viewTurn).at(float64(p.X), float64(p.Y))
+	x, y := viewTransform(inverseState(viewTurn)).at(float64(p.X), float64(p.Y))
 	return point{int32(math.Round(x)), int32(math.Round(y))}
 }
 func turnRaster(p *pixels, t int) *pixels {
@@ -41,9 +41,9 @@ func saveTurn() {
 	isPNG := strings.EqualFold(filepath.Ext(path), ".png")
 	warning := "Update EXIF orientation without recompressing the JPEG."
 	if isPNG {
-		warning = "Rotate PNG pixels and preserve supported metadata."
+		warning = "Transform PNG pixels and preserve supported metadata."
 	}
-	if call(user, "MessageBoxW", hwnd, u("Replace the original with the rotated image?\n\n"+path+"\n\n"+warning+"\nOnly the rotation is saved. No backup is created."), u("Save rotation"), 0x134) != 6 {
+	if call(user, "MessageBoxW", hwnd, u("Replace the original with the transformed image?\n\n"+path+"\n\n"+warning+"\nOnly the transform is saved. No backup is created."), u("Save transform"), 0x134) != 6 {
 		return
 	}
 	if current != path || viewTurn != t || reviewBusy {
@@ -51,7 +51,7 @@ func saveTurn() {
 	}
 	reviewBusy = true
 	savingTurn = path
-	setCopyStatus("Saving rotation…", false)
+	setCopyStatus("Saving transform…", false)
 	h := hwnd
 	go func() {
 		err := replaceTurn(path, info, func(out io.Writer) error {
@@ -69,7 +69,7 @@ func saveTurn() {
 			}
 			return saveJPEGTurn(path, out, t)
 		})
-		r := result{review: true, reviewStatus: "Rotation saved", turnedPath: path}
+		r := result{review: true, reviewStatus: "Transform saved", turnedPath: path}
 		if err != nil {
 			r.turnedPath = ""
 			r.reviewStatus = "Not saved: " + err.Error()

@@ -1,3 +1,8 @@
+V0.42.4 — NUMPAD AND TRANSFORMS
+- With Num Lock on in the 2D viewer: 7/9 rotate left/right, 8 flips vertically, 4 flips horizontally, 6 rotates 180 degrees, 5 resets orientation and zoom.
+- 1 Fit, 2 Fill, 3 actual size, 0 fullscreen, decimal center, +/- zoom. Numpad Enter confirms before saving an eligible JPG or PNG.
+- Right-click > Transform. Mirrors and turns are applied in screen order and carried into Review and export.
+
 V0.42.3 — ROTATION SHORTCUTS AND METADATA
 - Ctrl+R rotates clockwise; Ctrl+Shift+R rotates counterclockwise in normal viewing mode.
 - Save JPEG rotation by changing EXIF orientation without recompression. Readers ignoring EXIF will show the original pixels.

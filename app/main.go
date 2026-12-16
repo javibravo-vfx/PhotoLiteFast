@@ -1159,7 +1159,7 @@ func drawTiles(q request, p *pixels, d rectF) bool {
 	}
 	left,top,right,bottom:=0.,0.,float64(cw),float64(ch)
 	if viewTurn!=0 {
-		inv:=viewTransform(-viewTurn)
+		inv:=viewTransform(inverseState(viewTurn))
 		a,b:=inv.at(0,0);c,d:=inv.at(right,bottom)
 		left,top,right,bottom=math.Min(a,c),math.Min(b,d),math.Max(a,c),math.Max(b,d)
 	}
@@ -1611,6 +1611,7 @@ func contextMenu(l uintptr) {
 		if fitEnabled {
 			flags = 8
 		}
+		appendTransformMenu(menu)
 		call(user, "AppendMenuW", menu, flags, 2, u("Fit to window\tF"))
 		flags = 0
 		if actualEnabled {
@@ -1630,7 +1631,9 @@ func contextMenu(l uintptr) {
 	call(user, "AppendMenuW", menu, 0x800, 0, 0)
 	appendUpdateMenu(menu)
 	call(user, "AppendMenuW", menu, 0, 15, u("About Photo Lite Fast..."))
-	switch call(user, "TrackPopupMenu", menu, 0x100|0x80|2, n(int(p.X)), n(int(p.Y)), 0, hwnd, 0) {
+	choice:=call(user, "TrackPopupMenu", menu, 0x100|0x80|2, n(int(p.X)), n(int(p.Y)), 0, hwnd, 0)
+	if choice>=100 && choice<=114 {runPad(choice-100);return}
+	switch choice {
 	case 1:
 		copyImage()
 	case 2:
@@ -1776,6 +1779,7 @@ func key(v, l uintptr) {
 	}
 	if contactKey(v,l) {return}
 	if panoramaKey(v,l) {return}
+	if numpadKey(v,l) {return}
 	if v==0x52 && canTurn() && inlineEdit==0 && call(user,"GetKeyState",0x11)&0x8000!=0 && call(user,"GetKeyState",0x12)&0x8000==0 {
 		if l&(1<<30)==0 {
 			if call(user,"GetKeyState",0x10)&0x8000!=0 {rotateView(-1)} else {rotateView(1)}

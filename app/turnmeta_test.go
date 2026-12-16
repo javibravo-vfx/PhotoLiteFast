@@ -66,3 +66,30 @@ func TestPNGTextSave(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestExifMatchesViewAndExport(t *testing.T) {
+	im := image.NewRGBA(image.Rect(0, 0, 3, 2))
+	for i := 0; i < 6; i++ {
+		im.Pix[4*i] = byte(i + 1)
+		im.Pix[4*i+3] = 255
+	}
+	for o := 1; o <= 8; o++ {
+		base := orientImage(im, o)
+		w, h := base.Bounds().Dx(), base.Bounds().Dy()
+		for state := 0; state < 8; state++ {
+			got := orientImage(im, composeTurn(o, state))
+			dw, dh := turnedSize(w, h, state)
+			if got.Bounds() != image.Rect(0, 0, dw, dh) {
+				t.Fatal(o, state)
+			}
+			for y := 0; y < dh; y++ {
+				for x := 0; x < dw; x++ {
+					a, b := sourceXY(x, y, w, h, state)
+					if got.At(x, y) != base.At(a, b) {
+						t.Fatal("EXIF mismatch", o, state, x, y)
+					}
+				}
+			}
+		}
+	}
+}

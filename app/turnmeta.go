@@ -13,6 +13,9 @@ var errTurnMeta = errors.New("cannot safely preserve this file's metadata; use E
 
 // EXIF orientations include four mirrored states. Compose in display space.
 func composeTurn(o, t int) int {
+	if t&4 != 0 {
+		o = [9]int{0, 2, 1, 4, 3, 6, 5, 8, 7}[o]
+	}
 	for i := 0; i < t&3; i++ {
 		o = [9]int{0, 6, 7, 8, 5, 2, 3, 4, 1}[o]
 	}

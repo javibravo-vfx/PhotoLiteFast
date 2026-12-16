@@ -366,7 +366,7 @@ func inspectAt(pt point) {
 		r := imageRect(p)
 		if r.R > r.L && r.B > r.T {
 			px,py:=float64(pt.X),float64(pt.Y)
-			if viewTurn!=0 {px,py=viewTransform(-viewTurn).at(px,py)}
+			if viewTurn!=0 {px,py=viewTransform(inverseState(viewTurn)).at(px,py)}
 			x := (px - float64(r.L)) / float64(r.R-r.L)
 			y := (py - float64(r.T)) / float64(r.B-r.T)
 			if p.linear != nil {
