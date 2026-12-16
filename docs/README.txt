@@ -1,3 +1,8 @@
+V0.42.2 — ROTATION IN REVIEW AND EXPORT
+- Remember turns per image during this session. Review and annotated exports follow the visible rotation.
+- In normal viewing mode, the disk icon beside the rotation arrows confirms replacement of a rotated JPG or PNG. JPEG is recompressed; metadata may be lost. No automatic backup.
+- Files with review notes and animated, EXIF or ICC PNGs are protected. Use Export for a separate rotated copy.
+
 V0.42.1 — ROTATE VIEW AND WHEEL NAVIGATION
 - Turn the view 90 degrees left or right beside the zoom controls. Opening another file or entering Review resets orientation. Source files and exports stay unchanged.
 - Right-click to enable mouse wheel navigation between images. Off by default; Ctrl+wheel zooms. Saved in portable window settings.

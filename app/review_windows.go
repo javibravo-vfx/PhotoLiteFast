@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"math"
 	"os"
 	"path/filepath"
@@ -103,7 +104,7 @@ func closeReviewOK() bool {
 	return true
 }
 func toggleReview() {
-	viewTurn=0
+	if savingTurn!="" {return}
 	if contactActive() {closeContact()}
 	if panoramaActive() {closePanorama()}
 	if pendingDeletes[docKey(current)] {
@@ -823,7 +824,12 @@ func drawMarks(rt, df, wf, style uintptr, marks []mark, extra *mark, sx, sy, tx,
 		return
 	}
 	matrix := [6]float32{float32(sx), 0, 0, float32(sy), float32(tx), float32(ty)}
-	identity := [6]float32{1, 0, 0, 1, 0, 0}
+	identity := viewMatrix{1,0,0,1,0,0}
+	// Compose mark-to-image scaling with the target rotation. Export targets
+	// are unrotated here; the completed composite is turned just once.
+	com(rt,31,ptr(&identity))
+	x,y:=identity.at(tx,ty)
+	matrix=[6]float32{float32(sx)*identity[0],float32(sx)*identity[1],float32(sy)*identity[2],float32(sy)*identity[3],float32(x),float32(y)}
 	com(rt, 32, 0) // per-primitive antialiasing
 	com(rt, 34, 2) // grayscale text AA works on alpha/export targets
 	com(rt, 30, uintptr(unsafe.Pointer(&matrix)))
@@ -1063,6 +1069,8 @@ func exportReviewFormat(copyToClipboard bool, format reviewExport) {
 		return
 	}
 	path := current
+	turn:=viewTurn
+	mw,mh:=turnedSize(3840,2160,turn)
 	crop := appliedCrop()
 	var marks []mark
 	if d := doc(); d != nil && !req(current, false).overscan {
@@ -1101,15 +1109,20 @@ func exportReviewFormat(copyToClipboard bool, format reviewExport) {
 		} else if format == exportJPEG4K {
 			// Decode directly to exact bounded size using WIC Fant resampling.
 			// Only reuse cached images when their dimensions match the requested export.
-			if p == nil || p.w > 3840 || p.h > 2160 {
-				p = decodeSized(previewReq, 0, 3840, 2160)
+			if p == nil || p.w > mw || p.h > mh {
+				p = decodeSized(previewReq, 0, mw, mh)
 			}
 		} else if p == nil {
 			p = decode(fullReq, 0)
 		}
 		out := p
 		if len(marks) > 0 { out = composite(p, marks) }
-		if !crop.Empty() { out = cropExportPixels(out,crop,format == exportJPEG4K) }
+		if !crop.Empty() { out = cropExportPixels(out,crop,format == exportJPEG4K && turn==0) }
+		out=turnRaster(out,turn)
+		if turn!=0 && !crop.Empty() && format==exportJPEG4K && out!=nil {
+			out=cropExportPixels(out,image.Rect(0,0,out.w,out.h),true)
+		}
+		if out!=nil && out==p && !copyToClipboard {v:=*p;v.data=slices.Clone(p.data);out=&v}
 		r := result{review: true, reviewStatus: "Could not render review"}
 		if out != nil {
 			if copyToClipboard {

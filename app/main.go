@@ -482,6 +482,7 @@ type result struct {
 	clipboard    uintptr
 	review       bool
 	reviewStatus string
+	turnedPath string
 	notes        *notesResult
 	deletion     *deleteResult
 	startupDirectory bool
@@ -776,6 +777,8 @@ func handleResults() {
 			}
 			if r.review {
 				reviewBusy = false
+				savingTurn=""
+				if r.turnedPath!="" {reloadTurn(r.turnedPath)}
 				if r.clipboard != 0 && putClipboard(r.clipboard) {
 					r.reviewStatus = "Annotated image copied"
 				}
@@ -944,7 +947,7 @@ func showPath(path string) {
 	wasEmpty := current == ""
 	endHDRDrag()
 	current = path
-	viewTurn=0
+	viewTurn=0;if len(sessionTurns)>0 {viewTurn=sessionTurns[docKey(path)]}
 	if isHDR(current) {
 		look = lookForPath(current)
 	}
@@ -1736,6 +1739,7 @@ func action(a string) {
 		return
 	}
 	switch a {
+	case "saveturn": saveTurn()
 	case "turnleft": rotateView(-1)
 	case "turnright": rotateView(1)
 	case "color":
@@ -1956,13 +1960,13 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		centerImage()
 		return 0
 	case 0x201, 0x207:
-		if m == 0x201 && inlineClick(xy(l)) {
+		if m == 0x201 && inlineClick(markMouse(l)) {
 			return 0
 		}
 		finishInline(true)
 		call(user, "SetFocus", h)
-		if m == 0x201 && cropBegin(xy(l)) { return 0 }
-		if m == 0x201 && beginMark(xy(l)) {
+		if m == 0x201 && cropBegin(markMouse(l)) { return 0 }
+		if m == 0x201 && beginMark(markMouse(l)) {
 			return 0
 		}
 		if draft != nil || erasing || marqueeActive || groupMoving || cropDragging {
@@ -1977,24 +1981,24 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		call(user, "SetCapture", h)
 		return 0
 	case 0x202, 0x208:
-		if m == 0x202 && cropDragging { cropEnd(xy(l)); return 0 }
+		if m == 0x202 && cropDragging { cropEnd(markMouse(l)); return 0 }
 		if m == 0x202 && inlineSelecting {
-			inlineDrag(xy(l))
+			inlineDrag(markMouse(l))
 			inlineSelecting = false
 			call(user, "ReleaseCapture")
 			return 0
 		}
 		if m == 0x202 && (marqueeActive || groupMoving) {
-			endMultiDrag(xy(l))
+			endMultiDrag(markMouse(l))
 			return 0
 		}
 		if m == 0x202 && erasing {
-			eraseAt(xy(l))
+			eraseAt(markMouse(l))
 			finishErase(true)
 			return 0
 		}
 		if m == 0x202 && draft != nil {
-			endMark(xy(l))
+			endMark(markMouse(l))
 			return 0
 		}
 		if dragButton+1 != m {
@@ -2007,20 +2011,20 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 	case 0x203:
 		if reviewMode && reviewTool == "eraser" {
 			if !erasing {
-				beginMark(xy(l))
+				beginMark(markMouse(l))
 			}
 			return 0
 		}
-		if inlineEdit != 0 && inlineWord(xy(l)) {
+		if inlineEdit != 0 && inlineWord(markMouse(l)) {
 			return 0
 		}
 		cancelMark()
-		if editMark(xy(l)) {
+		if editMark(markMouse(l)) {
 			return 0
 		}
 		if reviewMode {
 			if reviewTool == "pan" {
-				if a, ok := screenToMark(xy(l), false); ok {
+				if a, ok := screenToMark(markMouse(l), false); ok {
 					s := scale(currentPixels())
 					startInline(mark{Kind: "text", Points: []reviewPoint{a}, Color: reviewColor, Width: float64(S(reviewWidth)) / s, FontSize: float64(S(reviewFontSize)) / s, Font: reviewFontStyle}, -1)
 				}
@@ -2057,7 +2061,7 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 		}
 		break
 	case 0x200:
-		if cropDragging { cropMove(xy(l)); return 0 }
+		if cropDragging { cropMove(markMouse(l)); return 0 }
 		if inspectColor && current != "" {
 			trackMouseLeave(h)
 		}
@@ -2065,19 +2069,19 @@ func canvasProc(h, m, w, l uintptr) uintptr {
 			inspectAt(xy(l))
 		}
 		if inlineSelecting {
-			inlineDrag(xy(l))
+			inlineDrag(markMouse(l))
 			return 0
 		}
 		if marqueeActive || groupMoving {
-			moveMultiDrag(xy(l))
+			moveMultiDrag(markMouse(l))
 			return 0
 		}
 		if erasing {
-			eraseAt(xy(l))
+			eraseAt(markMouse(l))
 			return 0
 		}
 		if draft != nil {
-			moveMark(xy(l))
+			moveMark(markMouse(l))
 			return 0
 		}
 		if dragging {

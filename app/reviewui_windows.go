@@ -105,7 +105,7 @@ func layoutReviewPanels() {
 	if dock {
 		zr = right - S(8)
 	}
-	zw:=248;if canTurn(){zw+=64}
+	zw:=248;if canTurn(){zw+=64};if showTurnSave(){zw+=31}
 	placePanel(zoomPanel, R(zr-S(zw), height-bottom-S(38), S(zw), S(32)), !fullscreen && current != "")
 }
 func invalidateReviewPanels() {
@@ -374,9 +374,14 @@ func paintPanel(h, dc uintptr) {
 		}
 		x := 3
 		if canTurn(){
-			panelButton(h,dc,R(S(3),S(3),S(27),S(26)),"turnleft","turnleft","","Rotate 90° counterclockwise (view only)",p!=nil,false)
-			panelButton(h,dc,R(S(32),S(3),S(27),S(26)),"turnright","turnright","","Rotate 90° clockwise (view only)",p!=nil,false)
-			fill(dc,R(S(62),S(8),1,S(16)),lineColor)
+			offset:=0
+			if showTurnSave(){
+				panelButton(h,dc,R(S(3),S(3),S(28),S(26)),"saveturn","save","","Save rotation — overwrite original",p!=nil&&!reviewBusy&&!copyBusy,false)
+				offset=31;x+=offset
+			}
+			panelButton(h,dc,R(S(3+offset),S(3),S(27),S(26)),"turnleft","turnleft","","Rotate 90° counterclockwise (view only)",p!=nil,false)
+			panelButton(h,dc,R(S(32+offset),S(3),S(27),S(26)),"turnright","turnright","","Rotate 90° clockwise (view only)",p!=nil,false)
+			fill(dc,R(S(62+offset),S(8),1,S(16)),lineColor)
 			x+=64
 		}
 		for i, w := range []int{29, 29, 36, 36, 37, 66} {

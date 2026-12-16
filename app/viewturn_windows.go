@@ -5,10 +5,15 @@ var wheelNavigate bool
 
 func canTurn() bool { return !reviewMode && !contactActive() && !panoramaActive() }
 func rotateView(delta int) {
-	if !canTurn() || currentPixels() == nil {
+	if !canTurn() || currentPixels() == nil || savingTurn != "" {
 		return
 	}
 	viewTurn = (viewTurn + delta) & 3
+	if viewTurn == 0 {
+		delete(sessionTurns, docKey(current))
+	} else {
+		sessionTurns[docKey(current)] = viewTurn
+	}
 	panX, panY = 0, 0
 	clearInspector()
 	schedule()
