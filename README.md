@@ -46,3 +46,11 @@ Supports EXR, HDR, JPG, PNG, TIFF, BMP, DPX, Cineon, TGA, PSD, PSB, DDS and more
 [Manual & shortcuts](docs/README.txt) · [Release notes](https://github.com/javibravo-vfx/PhotoLiteFast/releases) · [Build from source](docs/BUILD.md)
 
 Created by **Javi Bravo**.
+
+---
+
+<p align="center">If this speeds up your reviews and you'd like to support the project, buy me a coffee! ☕</p>
+
+<p align="center">
+  <a href="https://ko-fi.com/R6R51FQ52H"><img src="assets/kofi-support.svg" width="212" alt="Support me on Ko-fi"></a>
+</p>
