@@ -39,9 +39,9 @@ func saveTurn() {
 	}
 	path, t, info := current, viewTurn, currentPixels().info
 	isPNG := strings.EqualFold(filepath.Ext(path), ".png")
-	warning := "JPEG will be recompressed. Metadata and color profiles may be lost."
+	warning := "Update EXIF orientation without recompressing the JPEG."
 	if isPNG {
-		warning = "PNG metadata may be lost."
+		warning = "Rotate PNG pixels and preserve supported metadata."
 	}
 	if call(user, "MessageBoxW", hwnd, u("Replace the original with the rotated image?\n\n"+path+"\n\n"+warning+"\nOnly the rotation is saved. No backup is created."), u("Save rotation"), 0x134) != 6 {
 		return
@@ -67,12 +67,7 @@ func saveTurn() {
 			if e != nil {
 				return errors.New("not a valid JPEG")
 			}
-			p := decodeWIC(request{path: path, full: true}, 0, 0, 0)
-			if p == nil {
-				return errors.New("could not decode original")
-			}
-			p = turnRaster(p, t)
-			return encodeReview(out, p.data, p.w, p.h, exportJPEG)
+			return saveJPEGTurn(path, out, t)
 		})
 		r := result{review: true, reviewStatus: "Rotation saved", turnedPath: path}
 		if err != nil {

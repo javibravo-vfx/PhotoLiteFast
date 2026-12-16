@@ -1,3 +1,8 @@
+V0.42.3 — ROTATION SHORTCUTS AND METADATA
+- Ctrl+R rotates clockwise; Ctrl+Shift+R rotates counterclockwise in normal viewing mode.
+- Save JPEG rotation by changing EXIF orientation without recompression. Readers ignoring EXIF will show the original pixels.
+- PNG rotation retains supported text, EXIF, color profiles and resolution. Unsupported metadata layouts, animation and non-upright PNG EXIF are protected. Review Export creates a separate rendered image.
+
 V0.42.2 — ROTATION IN REVIEW AND EXPORT
 - Remember turns per image during this session. Review and annotated exports follow the visible rotation.
 - In normal viewing mode, the disk icon beside the rotation arrows confirms replacement of a rotated JPG or PNG. JPEG is recompressed; metadata may be lost. No automatic backup.

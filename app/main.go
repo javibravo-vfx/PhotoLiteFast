@@ -1776,6 +1776,12 @@ func key(v, l uintptr) {
 	}
 	if contactKey(v,l) {return}
 	if panoramaKey(v,l) {return}
+	if v==0x52 && canTurn() && inlineEdit==0 && call(user,"GetKeyState",0x11)&0x8000!=0 && call(user,"GetKeyState",0x12)&0x8000==0 {
+		if l&(1<<30)==0 {
+			if call(user,"GetKeyState",0x10)&0x8000!=0 {rotateView(-1)} else {rotateView(1)}
+		}
+		return
+	}
 	if v == 0x2e && !reviewMode {
 		if l&(1<<30) == 0 && call(user, "GetKeyState", 0x11)&0x8000 == 0 && call(user, "GetKeyState", 0x10)&0x8000 == 0 {
 			deleteImage()

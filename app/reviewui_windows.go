@@ -379,8 +379,8 @@ func paintPanel(h, dc uintptr) {
 				panelButton(h,dc,R(S(3),S(3),S(28),S(26)),"saveturn","save","","Save rotation — overwrite original",p!=nil&&!reviewBusy&&!copyBusy,false)
 				offset=31;x+=offset
 			}
-			panelButton(h,dc,R(S(3+offset),S(3),S(27),S(26)),"turnleft","turnleft","","Rotate 90° counterclockwise (view only)",p!=nil,false)
-			panelButton(h,dc,R(S(32+offset),S(3),S(27),S(26)),"turnright","turnright","","Rotate 90° clockwise (view only)",p!=nil,false)
+			panelButton(h,dc,R(S(3+offset),S(3),S(27),S(26)),"turnleft","turnleft","","Rotate 90° counterclockwise (Ctrl+Shift+R)",p!=nil,false)
+			panelButton(h,dc,R(S(32+offset),S(3),S(27),S(26)),"turnright","turnright","","Rotate 90° clockwise (Ctrl+R)",p!=nil,false)
 			fill(dc,R(S(62+offset),S(8),1,S(16)),lineColor)
 			x+=64
 		}

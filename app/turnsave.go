@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/binary"
 	"errors"
 	"image"
 	"image/color"
@@ -77,21 +76,9 @@ func savePNGTurn(path string, out io.Writer, t int) error {
 	if _, e = io.ReadFull(f, sig[:]); e != nil || string(sig[:]) != "\x89PNG\r\n\x1a\n" {
 		return errors.New("not a PNG")
 	}
-	for {
-		var chunk [8]byte
-		if _, e = io.ReadFull(f, chunk[:]); e != nil {
-			return e
-		}
-		name := string(chunk[4:])
-		if name == "acTL" || name == "eXIf" || name == "iCCP" {
-			return errors.New("animated, EXIF or ICC PNG: use Export instead")
-		}
-		if name == "IEND" {
-			break
-		}
-		if _, e = f.Seek(int64(binary.BigEndian.Uint32(chunk[:4]))+4, io.SeekCurrent); e != nil {
-			return e
-		}
+	meta, e := pngTurnMetadata(f, t)
+	if e != nil {
+		return e
 	}
 	if _, e = f.Seek(0, 0); e != nil {
 		return e
@@ -100,7 +87,7 @@ func savePNGTurn(path string, out io.Writer, t int) error {
 	if e != nil {
 		return e
 	}
-	return png.Encode(out, turnedPNG{im, t})
+	return png.Encode(&pngMetaWriter{out: out, left: 33, meta: meta}, turnedPNG{im, t})
 }
 func replaceTurn(path string, original os.FileInfo, encode func(io.Writer) error) error {
 	if original == nil || !original.Mode().IsRegular() {
